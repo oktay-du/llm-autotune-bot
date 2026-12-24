@@ -4,7 +4,30 @@
 
 LLM Autotune Bot is a local terminal application for GGUF users. It builds a short list of settings, starts one local model server at a time and measures actual inference. It keeps prompt processing, generation speed, load time and correctness separate so a fast but inaccurate configuration stays visible.
 
-Open **Releases → v1.0.0** for screenshots of both demo screens. See the [license](LICENSE) for usage terms.
+[Model selection](#model-selection) · [Live benchmark](#live-benchmark) · [Results](#results) · [License](LICENSE)
+
+### Model selection
+
+![Choosing six of nine example models](images/models.png)
+
+### Live benchmark
+
+![Matrix animation above live throughput and memory figures](images/matrix.png)
+
+### Results
+
+![Three ranked profiles and their settings](images/results.png)
+
+<details>
+<summary>Profile explorer and side-by-side comparison</summary>
+
+![Example profiles](images/explorer.png)
+
+![Comparison of input speed, output speed and time](images/comparison.png)
+
+</details>
+
+All five screens use fictional models and simulated measurements. The offline demo displays the explorer and comparison.
 
 ## Try the interface
 
@@ -17,7 +40,7 @@ python -m pip install .
 llm-autotune-bot --demo
 ```
 
-On Linux the entry point is .venv/bin/llm-autotune-bot. Platform and backend support depends on the installed llama.cpp build. Both release previews are rendered from the offline demo, using simulated numbers.
+On Linux the entry point is .venv/bin/llm-autotune-bot. Platform and backend support depends on the installed llama.cpp build.
 
 ## Run a benchmark
 

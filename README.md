@@ -47,7 +47,7 @@ The same script forwards command-line options. You can import an INI, select a s
 
 ### Live benchmark
 
-![Matrix animation above live throughput and memory figures](images/matrix.png)
+![Matrix animation above live throughput and memory figures](images/matrix.gif)
 
 ### Results
 

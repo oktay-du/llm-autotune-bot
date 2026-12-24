@@ -11,12 +11,12 @@ LLM Autotune Bot is a local terminal application for GGUF users. It builds a sho
 Open **PowerShell on Windows**, paste this single line and press Enter. It downloads and runs the versioned [PowerShell starter](Start.ps1) directly. Review it before running code from the internet.
 
 ```powershell
-$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/oktay-du/llm-autotune-bot/v1.0.1/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq 'BCD2BAA7B812543CBE2599690294C824D6C88DC734DB87CE0B7B9F4E1FD36022') { & $file } else { throw 'Launcher verification failed' }
+$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.1/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq '56B9056663D82973C6470DE9ABE71AB1AC20690DC63827E8578A85A28035E5EF') { & $file } else { throw 'Launcher verification failed' }
 ```
 
 Prefer a local file? Download **[Start.ps1](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.1/Start.ps1)** and choose **Run with PowerShell**, or run `.\Start.ps1` from its folder. Both paths use the same menu.
 
-1. Press **Enter** to accept setup. The launcher checks for Python 3.10+ and offers to install Python 3.12 with winget if needed. It verifies the app wheel with SHA-256, creates a per-user environment and installs the dependencies from PyPI. Later starts reuse that environment.
+1. Press **Enter** to accept setup. The script contains the complete Python application as readable source. It checks for Python 3.10+ and offers to install Python 3.12 with winget if needed. A private environment holds Rich, psutil and their dependencies from PyPI. Later starts reuse it.
 2. Press **D** for an offline example or **Enter** for guided setup. Confirm the detected server or paste the path to a trusted `llama-server.exe`. Pressing Enter without a server opens the demo.
 3. Accept the suggested model folders or enter a folder with GGUF files. Use the displayed keys to select models and continue. Review the GPU and planned settings before starting. Use **9** for a short test.
 

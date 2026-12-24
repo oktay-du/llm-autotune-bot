@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llm-autotune-bot"
+version = "1.0.0"
+description = "Discover GGUF models, benchmark llama.cpp settings, and compare measured profiles locally."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["psutil>=5.9,<8", "rich>=13,<16"]
+license = {file = "LICENSE"}
+keywords = ["gguf", "llama-cpp", "inference", "autotune", "benchmark"]
+classifiers = ["Environment :: Console", "Programming Language :: Python :: 3", "Operating System :: Microsoft :: Windows"]
+
+[project.scripts]
+llm-autotune-bot = "llm_autotune_bot.__main__:run"
+
+[tool.setuptools]
+packages = ["llm_autotune_bot"]

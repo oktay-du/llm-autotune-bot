@@ -1,0 +1,16 @@
+from .cli import main
+from rich.console import Console
+
+
+def run():
+    try:
+        main()
+    except (EOFError, KeyboardInterrupt):
+        return 130
+    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        Console(stderr=True).print(str(exc), markup=False, style="red")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())

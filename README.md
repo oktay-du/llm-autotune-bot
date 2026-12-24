@@ -6,21 +6,40 @@ LLM Autotune Bot is a local terminal application for GGUF users. It builds a sho
 
 [Model selection](#model-selection) · [Live benchmark](#live-benchmark) · [Results](#results) · [License](LICENSE)
 
-## Start from PowerShell
+### Live benchmark
 
-Open **PowerShell on Windows**, paste this single line and press Enter. It downloads and runs the versioned [PowerShell starter](Start.ps1) directly. Review it before running code from the internet.
+![Matrix animation above live throughput and memory figures](images/matrix.gif)
+
+## Quick Start
+
+**One file. No administrator rights required.** Open PowerShell on Windows and choose either option.
+
+### Run directly from a URL
+
+Paste this line and press **Enter**. It runs the [current script](Start.ps1) from GitHub immediately. Review the script first and use this command only if you trust the repository.
+
+```powershell
+irm https://raw.githubusercontent.com/oktay-du/llm-autotune-bot/main/Start.ps1 | iex
+```
+
+### Download a single file
+
+[**Download Start.ps1 · 1.0.1**](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.1/Start.ps1) and choose **Run with PowerShell**, or run `.\Start.ps1` in its folder. The script contains the complete Python app as readable source.
+
+**First launch** — Press **Enter** for the suggested setup. The script checks Python 3.10+ and offers to install Python 3.12 with winget if needed. It installs Rich, psutil and their dependencies from PyPI into an isolated user environment. Later starts reuse it.
+
+**Choose a mode** — Press **D** for a demo or **Enter** for guided setup. Confirm a trusted `llama-server.exe` or paste its path. Enter without a detected server opens the demo. Choose your GGUF folder and use the on-screen controls to select models. Option **9** runs a short test.
+
+Live tuning requires GGUF weights, a compatible llama.cpp server and an NVIDIA GPU with CUDA telemetry.
+
+<details>
+<summary>Start a fixed version with SHA-256 verification</summary>
 
 ```powershell
 $file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.1/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq '56B9056663D82973C6470DE9ABE71AB1AC20690DC63827E8578A85A28035E5EF') { & $file } else { throw 'Launcher verification failed' }
 ```
 
-Prefer a local file? Download **[Start.ps1](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.1/Start.ps1)** and choose **Run with PowerShell**, or run `.\Start.ps1` from its folder. Both paths use the same menu.
-
-1. Press **Enter** to accept setup. The script contains the complete Python application as readable source. It checks for Python 3.10+ and offers to install Python 3.12 with winget if needed. A private environment holds Rich, psutil and their dependencies from PyPI. Later starts reuse it.
-2. Press **D** for an offline example or **Enter** for guided setup. Confirm the detected server or paste the path to a trusted `llama-server.exe`. Pressing Enter without a server opens the demo.
-3. Accept the suggested model folders or enter a folder with GGUF files. Use the displayed keys to select models and continue. Review the GPU and planned settings before starting. Use **9** for a short test.
-
-Live tuning requires your own GGUF weights, a compatible llama.cpp server and an NVIDIA GPU with CUDA telemetry. The starter can set up the Python app. Models and GPU runtimes are supplied separately. Run from a writable folder. Keep the results private.
+</details>
 
 ## Advanced PowerShell options
 
@@ -44,10 +63,6 @@ The same script forwards command-line options. You can import an INI, select a s
 ### Model selection
 
 ![Choosing six of nine example models](images/models.png)
-
-### Live benchmark
-
-![Matrix animation above live throughput and memory figures](images/matrix.gif)
 
 ### Results
 

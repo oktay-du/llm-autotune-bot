@@ -413,7 +413,8 @@ def text_probe(port, size, generated, repeats, monitor):
     prefix = encode(port, "Reference timetable:\n")
     filler = encode(port, raw)
     ids = prefix + filler[: size - len(prefix) - len(suffix)] + suffix
-    assert len(ids) == size
+    if len(ids) != size:
+        raise ValueError(f"Cannot construct an exact {size}-token prompt")
     results = []
     for i in range(repeats):
         start = time.perf_counter()
@@ -444,6 +445,8 @@ def text_probe(port, size, generated, repeats, monitor):
             dict(
                 prompt_tokens=pp,
                 output_tokens=tg,
+                prefill_ms=timing.get("prompt_ms"),
+                decode_ms=timing.get("predicted_ms"),
                 prefill_tok_s=float(timing["prompt_per_second"]),
                 decode_tok_s=rate,
                 seconds_per_token=1 / rate,
@@ -653,12 +656,17 @@ def measure(
     audio=None,
     minimum_vram=256,
     on_status=None,
+    warmups=0,
 ):
     status = on_status or (lambda phase, **metrics: None)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=False)
     profile = candidate["profile"]
+    if minimum_vram < 100 or not 0 <= warmups <= 5:
+        raise ValueError("Invalid memory reserve or warmup count")
     result = {
+        "warmups": warmups,
+        "minimum_vram": minimum_vram,
         **candidate,
         "role": role,
         "status": "failed",
@@ -733,6 +741,9 @@ def measure(
                             ctx = int(profile.get("ctx-size", "8192"))
                             for size in prompt_sizes:
                                 if size + generated < ctx:
+                                    if warmups:
+                                        status(f"Warm-up · {size} tokens")
+                                        text_probe(port, size, generated, warmups, monitor)
                                     status(f"Prompt {size} tokens · generating {generated} tokens")
                                     result["speed"].extend(
                                         text_probe(port, size, generated, repeats, monitor)

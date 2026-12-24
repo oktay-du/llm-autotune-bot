@@ -585,6 +585,8 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                         vision_prompt=settings.get("vision_prompt"),
                         vision_expected=settings.get("vision_expected"),
                         audio=settings.get("audio"),
+                        warmups=settings.get("warmups", 0),
+                        minimum_vram=settings.get("minimum_vram", 256),
                         on_status=display.status,
                     )
                     if result["status"] == "failed" and any(
@@ -613,6 +615,8 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                             vision_prompt=settings.get("vision_prompt"),
                             vision_expected=settings.get("vision_expected"),
                             audio=settings.get("audio"),
+                            warmups=settings.get("warmups", 0),
+                            minimum_vram=settings.get("minimum_vram", 256),
                             on_status=display.status,
                         )
                         result["previous_attempt_error"] = first_error
@@ -752,6 +756,8 @@ def settings(args):
     return dict(
         gpu_index=args.gpu_index,
         gpu_selection=getattr(args, "gpu_selection", None),
+        warmups=args.warmups,
+        minimum_vram=args.vram_reserve,
         prompt_sizes=args.prompt_sizes,
         generated=args.generated,
         repeats=args.repeats,
@@ -777,6 +783,9 @@ def prepared_candidates(base, supported, model, args, drafts):
         limit=None,
         variations=variations,
     )
+    if getattr(args, "screen", False):
+        from .core import screening_profiles
+        result = screening_profiles(result, supported, model, args.contexts)
     if args.select:
         required = set(args.select)
         result = [r for r in result if r["label"] in required]
@@ -986,7 +995,7 @@ def interactive(args, exe, snapshot, catalog):
             )
         )
         choice = Prompt.ask(
-            "Action", choices=["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], default="1"
+            "Action", choices=["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], default="2" if not inventory else "3"
         )
         if choice == "0":
             return
@@ -1159,6 +1168,16 @@ def interactive(args, exe, snapshot, catalog):
                 limit=None,
                 variations=variations,
             )
+            args.screen = Confirm.ask("Prioritize cache, microbatch and draft tests?", default=True)
+            if args.screen:
+                from .core import screening_profiles
+                candidates = screening_profiles(candidates, supported, model, ctxs)
+            args.warmups = IntPrompt.ask("Warm-up runs per text size (0-5)", default=1)
+            args.repeats = IntPrompt.ask("Measured runs per size", default=3)
+            args.vram_reserve = IntPrompt.ask("Minimum free VRAM (MiB, 100 or more)", default=256)
+            if not 0 <= args.warmups <= 5 or args.repeats < 1 or args.vram_reserve < 100:
+                CONSOLE.print("Invalid warm-up, repeat count or memory reserve.")
+                continue
             count = IntPrompt.ask(
                 f"{len(candidates)} supported candidate variants. Max initial trials (0 = all)",
                 default=min(16, len(candidates)),
@@ -1358,7 +1377,12 @@ def main():
     ap.add_argument(
         "--compare", nargs=2, metavar=("BASE", "NEW"), help="Compare two local results.json files"
     )
+    ap.add_argument("--warmups", type=int, default=0, help="Untimed text runs before each workload (0-5)")
+    ap.add_argument("--vram-reserve", type=int, default=256, help="Free VRAM stop threshold in MiB (minimum 100)")
+    ap.add_argument("--screen", action="store_true", help="Prioritize cache, microbatch and draft candidates")
     args = ap.parse_args()
+    if not 0 <= args.warmups <= 5 or args.vram_reserve < 100:
+        ap.error("Use 0–5 warmups and at least 100 MiB free VRAM.")
     from .overview import show_demo, compare_files
 
     if args.demo:

@@ -684,3 +684,51 @@ def export_profiles(path, entries):
         (directory / (safe + ".ini")).write_text(content, "utf8")
     (directory / "all-profiles.ini").write_text("\n".join(sections), "utf8")
     atomic_json(directory / "profiles.json", entries)
+
+def screening_profiles(candidates, supported, model, contexts):
+    """Offer small changes first, retaining the original as the reference."""
+    base = candidates[0]["profile"]
+    rows = []
+    seen = set()
+
+    def add(label, profile):
+        key = fingerprint(profile)
+        if key not in seen:
+            rows.append(dict(label=label, profile=profile, fingerprint=key))
+            seen.add(key)
+
+    def vary(label, **settings):
+        if all(key in supported for key in settings):
+            add(label, {**base, **{k: str(v) for k, v in settings.items()}})
+
+    add(candidates[0]["label"], base)
+    for context in contexts:
+        if context > 0 and (not model.get("context") or context <= int(model["context"])):
+            vary(f"Context {context}", **{"ctx-size": context})
+    for k, v in (("q8_0", "q4_0"), ("q4_0", "q4_0"), ("q8_0", "q8_0")):
+        vary(f"KV {k}/{v}", **{"cache-type-k": k, "cache-type-v": v})
+    for size in (256, 128, 512):
+        if size <= int(base.get("batch-size", 2048)):
+            vary(f"Microbatch {size}", **{"ubatch-size": size})
+    if base.get("spec-type", "").startswith("draft-"):
+        for p in ("0.20", "0.50", "0.10"):
+            vary("Draft probability " + p, **{"spec-draft-p-min": p})
+        vary("Draft up to 8", **{"spec-draft-n-max": 8})
+    for item in candidates[1:]:
+        if "draft" in item["label"].lower() and "model" in " ".join(item["profile"]) and item["profile"].get("spec-type") != base.get("spec-type"):
+            add(item["label"], item["profile"])
+    if model.get("experts") or any(key.startswith("moe-cache") for key in base):
+        for item in candidates:
+            if "automatic moe" in item["label"].lower():
+                add(item["label"], item["profile"])
+        if "moe-cache-mib" in supported and str(base.get("moe-cache-mib","")).isdigit():
+            for difference in (128, 192, 256, 512):
+                size = int(base["moe-cache-mib"]) - difference
+                if size >= 256:
+                    row = dict(base)
+                    row.pop("moe-cache-fit",None)
+                    row["moe-cache-mib"] = str(size)
+                    add(f"Expert cache {size} MiB",row)
+    for item in candidates:
+        add(item["label"], item["profile"])
+    return rows

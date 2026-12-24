@@ -83,7 +83,7 @@ class BenchmarkDisplay:
         if not p:
             return []
         lines = []
-        line = Text("PROFIL  ", "bold bright_green")
+        line = Text("PROFILE  ", "bold bright_green")
         for part in config_summary(p):
             if line and line.cell_len + cell_len(part) + 3 > width:
                 lines.append(line)
@@ -96,7 +96,7 @@ class BenchmarkDisplay:
         changes = [k for k in dict.fromkeys([*p, *self.base]) if p.get(k) != self.base.get(k)]
         keys = changes + [k for k in p if k not in changes and k not in ("device", "model")]
         if changes:
-            delta = Text("Δ zu Profil 1  ", "bold bright_green")
+            delta = Text("Δ vs profile 1  ", "bold bright_green")
             delta.append(
                 " · ".join(k + "=" + brief(k, p.get(k, "–")) for k in changes), "bold white"
             )

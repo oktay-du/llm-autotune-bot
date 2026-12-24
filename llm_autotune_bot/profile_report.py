@@ -39,69 +39,69 @@ LONG_CONTEXT = 16384
 HELP = dict(
     line.split(" ", 1)
     for line in """
-device Rechengerät im Profil, z. B. CUDA0 für die erste sichtbare NVIDIA-GPU
-ctx-size Kontext in Tokens für Eingabe und Antwort zusammen
-cache-type-k Format der Schlüssel im KV-Speicher für frühere Tokens
-cache-type-v Format der Werte im KV-Speicher für frühere Tokens
-flash-attn Speichersparende Attention-Berechnung
-batch-size Maximal gemeinsam verarbeitete Tokens
-ubatch-size Tokens pro physischem Rechenschritt innerhalb eines Batch
-threads CPU-Threads für die Ausgabe
-threads-batch CPU-Threads für die Eingabeverarbeitung
-n-gpu-layers Angeforderte GPU-Schichten, 99 ist kein Nachweis für 99 geladene Schichten
-parallel Anzahl paralleler Anfragen, die sich den Kontext teilen können
-cpu-moe Expertengewichte im Arbeitsspeicher halten
-n-cpu-moe Erste N Schichten mit Expertengewichten im Arbeitsspeicher
-moe-cache-mib GPU-Puffer für ausgelagerte Experten in MiB
-moe-cache-fit Fehlende Experten- und Cachewerte automatisch an freien Speicher anpassen
-moe-cache-cpu-share Anteil der Cache-Fehltreffer für die CPU, 0.1 bedeutet 10 %
-spec-type Verfahren für vorab vorgeschlagene Tokens, etwa MTP oder DFlash
-spec-draft-n-max Höchstzahl vorgeschlagener Tokens pro Schritt
-spec-draft-n-min Mindestzahl vorgeschlagener Tokens
-spec-draft-p-min Wahrscheinlichkeitsschwelle für Tokenvorschläge
-spec-draft-n-ubatch Größe der Teilblöcke beim Vorschlagen
-spec-draft-threads CPU-Threads des Vorschlagsmodells
-spec-draft-threads-batch CPU-Threads für dessen Eingabe
-spec-draft-type-k Schlüsselformat des Vorschlagsmodells
-spec-draft-type-v Werteformat des Vorschlagsmodells
-spec-draft-device Gerät des Vorschlagsmodells
-spec-draft-model Datei für Tokenvorschläge
-n-gpu-layers-draft Angeforderte GPU-Schichten des Vorschlagsmodells
-spec-ngram-mod-n-match Länge der gesuchten Tokenfolge
-spec-ngram-mod-n-max Maximale Vorschlagslänge per Textsuche
-fit Speicherbedarf automatisch anpassen
-fit-target Angestrebter freier Gerätespeicher in MiB bei aktivem Fit
-cache-ram Limit des Prompt-Caches im RAM in MiB
-cache-reuse Mindestlänge für die Wiederverwendung von Tokenblöcken
-kv-unified Gemeinsamer KV-Speicher für alle Slots
-no-kv-unified Getrennte KV-Speicher pro Slot
-no-kv-offload KV-Speicher auf der CPU belassen
-no-mmap Speicherabbildung der Modelldatei deaktivieren
-load-mode Ladeverfahren der Gewichte
-lazy-mode Bestimmte Tensoren erst bei Bedarf lesen
-split-mode Aufteilung der Gewichte auf mehrere GPUs
-override-tensor Abweichende Speicherzuordnung einzelner Tensoren
-mmproj Projektor für Bild- oder Audioeingaben
-mmproj-device Gerät für den Projektor
-mmproj-offload Projektor auf der GPU berechnen
-no-mmproj-offload Projektor auf der CPU belassen
-lora Zusätzliche Modellanpassung
-model Datei mit den Modellgewichten
-embedding Text als Zahlenvektor darstellen
-pooling Zusammenfassung von Tokenvektoren
-rerank Suchtreffer nach Relevanz bewerten
-chat-template-file Vorlage für das Gesprächsformat
-chat-template-kwargs Parameter der Gesprächsvorlage
-jinja Jinja-Vorlagen für Nachrichten verwenden
-reasoning Verarbeitung von Denkschritten
-reasoning-budget Tokenbudget für Denkschritte
-reasoning-format Ausgabeformat der Denkschritte
-temp Temperatur der Tokenwahl, 0 wählt deterministisch
-top-k Auswahl auf die K wahrscheinlichsten Tokens begrenzen
-top-p Auswahl nach kumulierter Wahrscheinlichkeit
-min-p Mindestwahrscheinlichkeit relativ zum wahrscheinlichsten Token
-presence-penalty Abschlag für bereits verwendete Tokens
-repeat-penalty Gewichtung gegen Wiederholungen, 1 ist neutral
+device Execution device (CUDA0 is the first visible NVIDIA GPU)
+ctx-size Combined input and output token capacity
+cache-type-k Key precision in the attention cache
+cache-type-v Value precision in the attention cache
+flash-attn Flash attention mode
+batch-size Logical batch size in tokens
+ubatch-size Physical microbatch size in tokens
+threads CPU threads for generation
+threads-batch CPU threads for prompt processing
+n-gpu-layers Number of layers requested on GPU
+parallel Concurrent slots sharing context
+cpu-moe Keep expert weights on CPU
+n-cpu-moe Number of expert layers on CPU
+moe-cache-mib Expert cache budget in MiB
+moe-cache-fit Size the expert cache automatically
+moe-cache-cpu-share Fraction of expert work assigned to CPU
+spec-type Speculative decoding algorithm
+spec-draft-n-max Maximum proposed tokens per step
+spec-draft-n-min Minimum proposed tokens per step
+spec-draft-p-min Draft acceptance probability threshold
+spec-draft-n-ubatch Draft microbatch size
+spec-draft-threads Draft generation threads
+spec-draft-threads-batch Draft prompt processing threads
+spec-draft-type-k Draft key cache format
+spec-draft-type-v Draft value cache format
+spec-draft-device Draft device
+spec-draft-model Draft model
+n-gpu-layers-draft GPU layers for the draft model
+spec-ngram-mod-n-match Tokens to match in the lookup history
+spec-ngram-mod-n-max Maximum lookup continuation
+fit Automatic memory fitting
+fit-target Requested free device memory in MiB
+cache-ram Prompt cache budget in RAM
+cache-reuse Minimum reusable cache length
+kv-unified Share KV space across sequences
+no-kv-unified Disable unified KV storage
+no-kv-offload Keep KV storage on CPU
+no-mmap Disable memory mapping
+load-mode Model loading strategy
+lazy-mode Load on first use
+split-mode Distribution across devices
+override-tensor Tensor placement rule
+mmproj Multimodal projector
+mmproj-device Projector device
+mmproj-offload Offload projector computation
+no-mmproj-offload Keep projector on CPU
+lora Low-rank adapter
+model GGUF weights
+embedding Embedding mode
+pooling Pooling strategy
+rerank Reranking mode
+chat-template-file Chat template file
+chat-template-kwargs Extra chat template arguments
+jinja Render the Jinja chat template
+reasoning Reasoning mode
+reasoning-budget Maximum reasoning tokens
+reasoning-format Reasoning output format
+temp Sampling temperature
+top-k Maximum number of token candidates
+top-p Cumulative probability cutoff
+min-p Relative probability floor
+presence-penalty Penalty for tokens already seen
+repeat-penalty Repetition penalty (1 is neutral)
 """.strip().splitlines()
 )
 for alias, original in {
@@ -127,7 +127,7 @@ def config_values(profile):
 
 
 def explain(k):
-    return HELP.get(k, "Zusatzoption, siehe llama-server --help für --" + k)
+    return HELP.get(k, "See llama-server --help for --" + k)
 
 
 def brief(k, v):
@@ -141,11 +141,11 @@ def brief(k, v):
 def config_summary(profile):
     p = config_values(profile)
     groups = [
-        ("Kontext", "ctx-size"),
+        ("Context", "ctx-size"),
         ("KV K/V", "cache-type-k", "cache-type-v"),
         ("Flash", "flash-attn"),
         ("Batch/Teil", "batch-size", "ubatch-size"),
-        ("Threads Ausgabe/Eingabe", "threads", "threads-batch"),
+        ("Threads output/input", "threads", "threads-batch"),
         ("GPU-Layer", "n-gpu-layers"),
         ("Slots", "parallel"),
         ("MoE MiB", "moe-cache-mib"),
@@ -165,7 +165,7 @@ def config_summary(profile):
 def config_table(profiles):
     table = Table(
         expand=True,
-        title="Profilwerte im Vergleich · – = nicht gesetzt",
+        title="Profile comparison · – = unset",
         border_style="green",
         header_style="bold bright_green",
         show_lines=False,
@@ -173,27 +173,27 @@ def config_table(profiles):
     )
     table.add_column("Option", ratio=5)
     for i in range(len(profiles)):
-        table.add_column(f"Platz {i + 1}", ratio=3)
-    table.add_column("Bedeutung", ratio=8)
+        table.add_column(f"Rank {i + 1}", ratio=3)
+    table.add_column("Meaning", ratio=8)
     for k in config_values({k: v for p in profiles for k, v in p.items()}):
         vals = [str(p.get(k, "–")) for p in profiles]
         style = "bold bright_green" if len(set(vals)) > 1 else "white"
         table.add_row(
             Text(k, style=style), *[Text(brief(k, v), style=style) for v in vals], Text(explain(k))
         )
-    table.caption = "Grün = Unterschiede. KV speichert frühere Tokens. q4 / q8 / f16 ≈ 4 / 8 / 16 Bit je Wert. on / off / auto = an / aus / automatisch. Profilvorgaben können pro Anfrage überschrieben werden."
+    table.caption = "Green marks differences. KV caches past tokens. A dash means unset. Requests may override profile settings."
     return table
 
 
 def run_table(results):
     table = Table(
         expand=True,
-        title="Dieser Durchlauf · Profilvorgaben und Messwerte",
+        title="Current run · Settings and measurements",
         border_style="green",
         header_style="bright_green",
         show_lines=True,
     )
-    for name in ("Profil", "Einstellungen", "Gemeldet · Kontext / MoE", "Ausgabe tok/s", "Status"):
+    for name in ("Profile", "Settings", "Reported context / MoE", "Decode tok/s", "Status"):
         table.add_column(name)
     for r in results:
         m = r.get("resolved", {})
@@ -209,7 +209,7 @@ def run_table(results):
             Text(r["status"] + (" · " + r["note"] if r.get("note") else "")),
         )
     errors = Table(title="Antwortfehler", border_style="green", header_style="bright_green")
-    for k in ("Profil", "Aufgabe", "Erwartet", "Antwort", "Befund"):
+    for k in ("Profile", "Task", "Expected", "Answer", "Finding"):
         errors.add_column(k)
     for r in results:
         for t in r.get("answer_errors", []):
@@ -232,7 +232,7 @@ EXPECTED = {
     "long-coding-1": "def adjust_cost(x): return x + 731",
     "long-coding-2": "def adjust_total(x): return x + 419",
     "needle": "SUN-73921",
-    "embedding": "4 gleich große Vektoren",
+    "embedding": "Four vectors of equal length",
     "rerank": "Treffer 0 an erster Stelle",
     "asr": "blue, train, station, morning",
 }
@@ -245,13 +245,13 @@ def problems(r, vision=None):
         if t.get("correct") is not False:
             return
         answer = t.get("answer")
-        expected = expected or EXPECTED.get(task, "siehe Prüfprotokoll")
-        kind = "Abweichung"
+        expected = expected or EXPECTED.get(task, "see validation log")
+        kind = "Deviation"
         ok = False
         if answer is None:
-            kind = "Nur Prüfergebnis gespeichert"
+            kind = "Only the check result was saved"
         elif not answer.strip():
-            kind = "Leere Antwort"
+            kind = "Empty response"
         elif "coding" in task:
             try:
                 code = re.sub(r"^\x60{3}(?:python)?\s*|\s*\x60{3}$", "", answer.strip(), flags=re.I)
@@ -271,22 +271,22 @@ def problems(r, vision=None):
                         > 96
                     )
                 ):
-                    kind = "Kontextlänge verfehlt"
+                    kind = "Context length missed"
                 elif same:
-                    kind = "Zusätzlicher Docstring"
+                    kind = "Additional docstring"
                     ok = True
                 else:
-                    kind = "Code weicht ab"
+                    kind = "Code differs"
             except (ValueError, SyntaxError, RecursionError):
-                kind = "Python-Syntax oder Ausgabeformat"
+                kind = "Python syntax or output format"
         elif task == "reasoning":
-            kind = "Rechenfehler" if answer.strip().isdigit() else "Zahl oder Ausgabeformat"
+            kind = "Arithmetic error" if answer.strip().isdigit() else "Number or output format"
         elif task == "vision":
-            kind = "OCR – fehlt oder abweichend: " + ", ".join(
+            kind = "OCR missing or inconsistent: " + ", ".join(
                 k for k in vision or [] if k.casefold() not in answer.casefold()
             )
         elif task == "needle" and expected in answer:
-            kind = "Kontextlänge verfehlt"
+            kind = "Context length missed"
         rows.append(
             dict(
                 task=task,
@@ -327,8 +327,8 @@ def review_result(r, vision=None):
             lng["correct"] += 1
         else:
             test = next(x for x in r["quality"] if x["task"] == t["task"])
-        test.update(strict_correct=False, correct=True, note="Zusätzlicher Docstring")
-        r["note"] = "Zusätzlicher Docstring"
+        test.update(strict_correct=False, correct=True, note="Additional docstring")
+        r["note"] = "Additional docstring"
     return r
 
 
@@ -807,7 +807,7 @@ def export_report(path, rows):
         "# Choose matching GPU state and case-specific validated settings. Relative performance depends on benchmark protocol.",
     ]
     lines = header + [
-        "# Profilvorgaben. Einzelne Anfragen können Vorgaben überschreiben. KV q4/q8/f16: ca. 4/8/16 Bit je Wert."
+        "# Profile defaults. Requests may override settings. KV q4/q8/f16: about 4/8/16 bits per value."
     ]
     lines.extend(
         "# " + k + " = " + explain(k)
@@ -832,7 +832,7 @@ def export_report(path, rows):
                     f"[{section}]",
                 ]
             )
-            lines.append("# Profil: " + " | ".join(config_summary(row["profile"])))
+            lines.append("# Profile: " + " | ".join(config_summary(row["profile"])))
             for e in row["evidence"]:
                 m = e["metrics"]
                 resource = m["resources"]
@@ -840,13 +840,13 @@ def export_report(path, rows):
                 needle = m["needle"]
                 lng = m.get("long_coding", {})
                 if m.get("note"):
-                    lines.append("# Hinweis: " + m["note"])
+                    lines.append("# Note: " + m["note"])
                 for issue in m.get("answer_errors", []):
                     lines.append("# Antwortfehler: " + json.dumps(issue, ensure_ascii=False))
                 resolved = m.get("resolved") or {}
                 if resolved:
                     lines.append(
-                        f"# Gemeldet: Kontext je Slot {resolved.get('context_slot') or '–'} Tokens | MoE-Cache {resolved.get('moe_cache_MiB') if resolved.get('moe_cache_MiB') is not None else '–'} MiB"
+                        f"# Reported: context per slot {resolved.get('context_slot') or '–'} tokens | MoE cache {resolved.get('moe_cache_MiB') if resolved.get('moe_cache_MiB') is not None else '–'} MiB"
                     )
                 lines.append(
                     f"# Benchmark [{e['protocol']} / {e['runtime'].splitlines()[0]}]: decode={m.get('decode_tok_s')} tok/s | prefill={m.get('prefill_tok_s')} tok/s | load={m.get('load_s')} s | quality={quality.get('correct', 0)}/{quality.get('total', 0)} | VRAM={resource.get('peak_vram_MiB')} MiB | needle={needle.get('tokens', 0)} tokens, correct={needle.get('correct')} | long coding={lng.get('correct', 0)}/{lng.get('total', 0)} @ {lng.get('tokens', 0)} tokens"

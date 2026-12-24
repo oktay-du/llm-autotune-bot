@@ -58,6 +58,8 @@ def compare_files(console, base, candidate):
         x, y = old[key], new[key]
         if x.get("status") != "success" or y.get("status") != "success":
             continue
+        if x.get("warmups", 0) != y.get("warmups", 0):
+            continue
         if x.get("profile") != y.get("profile") or x.get("role") != y.get("role"):
             continue
         pairs = paired(x, y)
@@ -88,6 +90,13 @@ def paired(old, new):
             pairs.append((label, unit, a, b, direction))
 
     add("Model load", "s", old.get("load_s"), new.get("load_s"), -1)
+    for field, name, unit in [
+        ("peak_vram_MiB", "Peak VRAM", "MiB"),
+        ("mean_W", "Mean power", "W"),
+        ("peak_W", "Peak power", "W"),
+        ("peak_C", "Peak temperature", "°C"),
+    ]:
+        add(name, unit, (old.get("telemetry") or {}).get(field), (new.get("telemetry") or {}).get(field), 0)
     left, right = samples(old), samples(new)
     for k in sorted(left.keys() & right.keys()):
         for field, name, unit, sign in [
@@ -95,12 +104,14 @@ def paired(old, new):
             ("decode_tok_s", "Output", "tok/s", 1),
             ("seconds_per_token", "Per token", "ms", -1),
             ("seconds", "Wall time", "s", -1),
+            ("prefill_ms", "Input time", "ms", -1),
+            ("decode_ms", "Output time", "ms", -1),
         ]:
             series = [[point.get(field) for point in values[k]] for values in (left, right)]
             if all(series) and all(
                 type(t) in (int, float) and isfinite(t) for array in series for t in array
             ):
-                scale = 1000 if unit == "ms" else 1
+                scale = 1000 if field == "seconds_per_token" else 1
                 add(
                     f"{name} · {k[0]} in / {k[1]} out / {k[2]} cached",
                     unit,
@@ -113,7 +124,7 @@ def paired(old, new):
 
 def compare(console, name, pairs, demo):
     page(console, "COMPARED RUNS", ("Synthetic example   /   " if demo else "") + name)
-    tab = grid("Measurement", "Unit", "Baseline", "Candidate", "Gain")
+    tab = grid("Measurement", "Unit", "Baseline", "Candidate", "Delta", "Gain")
     for label, unit, x, y, direction in pairs:
         gain = direction * (y - x) / x * 100
         tab.add_row(
@@ -121,7 +132,8 @@ def compare(console, name, pairs, demo):
             unit,
             f"{x:,.2f}",
             f"{y:,.2f}",
-            Text(f"{gain:+.1f}%", style=MINT if gain > 0 else "#ffad94" if gain < 0 else DIM),
+            f"{y-x:+.3f}",
+            Text("—" if not direction else f"{gain:+.1f}%", style=MINT if gain > 0 else "#ffad94" if gain < 0 else DIM),
         )
     console.print(tab)
     console.print(

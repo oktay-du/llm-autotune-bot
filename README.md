@@ -4,11 +4,47 @@
 
 LLM Autotune Bot is a local terminal application for GGUF users. It builds a short list of settings, starts one local model server at a time and measures actual inference. It keeps prompt processing, generation speed, load time and correctness separate so a fast but inaccurate configuration stays visible.
 
-[Model selection](#model-selection) · [Live benchmark](#live-benchmark) · [Results](#results) · [License](LICENSE)
+[![Security and release checks](https://github.com/oktay-du/llm-autotune-bot/actions/workflows/security.yml/badge.svg)](https://github.com/oktay-du/llm-autotune-bot/actions/workflows/security.yml)
+[![Latest release](https://img.shields.io/github/v/release/oktay-du/llm-autotune-bot)](https://github.com/oktay-du/llm-autotune-bot/releases/latest)
+[![Windows](https://img.shields.io/badge/platform-Windows-0078D4)](#requirements)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
+
+[Quick start](#quick-start) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [Screenshots](#screenshots) · [Advanced options](#advanced-powershell-options) · [Privacy](#local-files-and-privacy) · [License](#license-and-commercial-use)
 
 ### Live benchmark
 
 ![Matrix animation above live throughput and memory figures](images/matrix.gif)
+
+## Why use it
+
+A GGUF profile that is fast on one computer can be slow, memory-hungry or unreliable on another. LLM Autotune Bot measures candidate profiles on **your** hardware instead of copying settings from a forum post.
+
+- **Measured, not guessed** — every ranked profile was loaded and run locally.
+- **Fair comparisons** — prompt size, output size and cached tokens are matched before speed is compared.
+- **Separate metrics** — load time, time to first token, prompt processing, generation speed, memory use and correctness stay visible as separate values.
+- **Quality stays in view** — short probes catch obvious regressions, so the fastest broken profile does not silently win.
+- **Local by design** — models, prompts and measurements stay on your computer; no cloud API key is required.
+- **One-file Windows start** — the release is a readable `Start.ps1` containing the complete Python application.
+
+## How it works
+
+1. **Discover** GGUF models in a folder you choose. Discovery reads model metadata; it does not load every model.
+2. **Plan** a short list of candidate profiles from the flags your `llama-server` actually supports.
+3. **Measure** one local server at a time with warm-ups, repeats, quality probes and a configurable VRAM reserve.
+4. **Rank** profiles by correctness, verified context, matched-workload speed and memory headroom.
+5. **Export** the measured profiles as an INI file you can review before using it in your own llama.cpp setup.
+
+Use `--plan-only` whenever you want to inspect the candidates before any model weights are loaded.
+
+## Requirements
+
+- Windows with PowerShell for the one-file release.
+- Python 3.10 or newer; the launcher can offer Python 3.12 through winget when no suitable Python is found.
+- A trusted, compatible `llama-server.exe` from llama.cpp.
+- Your own GGUF model weights.
+- An NVIDIA GPU with CUDA telemetry for the full live-tuning experience.
+
+The offline demo needs no model and no GPU.
 
 ## Quick Start
 
@@ -52,11 +88,17 @@ The same script forwards command-line options. You can import an INI, select a s
 **Measurements** keep warm-ups out of the text timing samples. Load time, prefill and decode are reported separately; time to first token is measured from the streaming completion response. They can still affect resource peaks. The default CLI run uses zero warm-ups and one measured repeat. The guided profile screen suggests one warm-up and three measured repeats. The live VRAM stop threshold defaults to 256 MiB, with 100 MiB as the lowest accepted setting. Recommendations use the configured VRAM reserve.
 
 
+## Screenshots
+
 ### Model selection
+
+Choose which discovered GGUF models to inspect or tune.
 
 ![Choosing six of nine example models](images/models.png)
 
-### Results
+### Ranked results
+
+Compare the best measured profiles, their settings and their memory headroom.
 
 ![Three ranked profiles and their settings](images/results.png)
 
@@ -69,7 +111,7 @@ The same script forwards command-line options. You can import an INI, select a s
 
 </details>
 
-All five screens use fictional models and simulated measurements. The offline demo displays the explorer and comparison.
+All screens use fictional models and simulated measurements. The offline demo displays the explorer and comparison without loading a model.
 
 <details>
 <summary>Advanced Python setup and CLI examples</summary>
@@ -123,6 +165,14 @@ llm-autotune-bot --help
 - **Speed.** Higher token rates are better. Lower times are better. The gain column reverses the sign for durations. A 20% shorter duration corresponds to 25% more throughput for the same amount of work. These are separate rows.
 - **Quality.** Short checks catch obvious regressions. Review the saved answers and test real tasks before adopting a profile. Allocating a large context alone does not demonstrate long-context retrieval.
 - **Repeatability.** Use the same GGUF, prompt sizes, runtime and hardware conditions. Save separate output directories and use baseline and candidate as labels. A label is not a hardware check. Profile matching does not guarantee identical test conditions.
+
+## Troubleshooting
+
+- **No text model found** — point the tool at the folder that actually contains your GGUF files, for example with `--model-dir C:\AI\models`, or choose that folder in guided setup.
+- **A profile fails while loading** — a runtime can list a flag and still reject a particular model combination. Review the failed attempt, reduce context or batch size, and start with `--plan-only` plus a small candidate count.
+- **Another server is already running** — stop other local model servers before a live test so VRAM and timing measurements stay meaningful.
+- **Results differ between runs** — use AC power, the same runtime build, the same prompt and output sizes, and separate output folders for baseline and candidate runs.
+- **The launcher asks for setup again after an update** — accept the isolated-environment setup once; the embedded application sources are refreshed and later starts reuse the environment.
 
 ## Local files and privacy
 

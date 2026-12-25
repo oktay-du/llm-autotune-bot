@@ -7,7 +7,7 @@ def run():
         main()
     except (EOFError, KeyboardInterrupt):
         return 130
-    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, AttributeError, IndexError) as exc:
         Console(stderr=True).print(str(exc), markup=False, style="red")
         return 1
 

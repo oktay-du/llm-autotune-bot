@@ -1,9 +1,10 @@
 ﻿#Requires -Version 5.1
-# LLM Autotune Bot 1.0.1 | PolyForm Noncommercial 1.0.0
+# LLM Autotune Bot 1.0.2 | PolyForm Noncommercial 1.0.0
 # Accept CLI flags exactly as supplied; no flags opens the guided menu.
 $ErrorActionPreference = 'Stop'
 $flags = @($args)
-$version = '1.0.1'
+$version = '1.0.2'
+$sourceStamp = '4fa31f211e99e2cceddf81b43077d9cbad2c1bf54ed4836e782ce3af47aec22a'
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "LLM-Autotune-Bot\$version"
 $python = Join-Path $root 'env\Scripts\python.exe'
 $app = Join-Path $root 'app'
@@ -14,32 +15,81 @@ function Invoke-Checked {
     if ($LASTEXITCODE -ne 0) { throw "Command exited with code $LASTEXITCODE." }
 }
 function Confirm-Step([string]$Question) {
-    $reply = Read-Host "$Question [Y/n]"
+    $reply = (Read-Host "$Question [Y/n]").Trim().ToLowerInvariant()
     if ($reply -notin @('', 'y', 'yes', 'j', 'ja')) { throw 'Cancelled.' }
 }
-if ($env:OS -ne 'Windows_NT') { throw 'Use the Python entry point on this platform.' }
-if (!(Test-Path -LiteralPath $python) -or !(Test-Path -LiteralPath (Join-Path $app 'llm_autotune_bot\__main__.py')) -or !(Test-Path -LiteralPath $ready) -or (Get-Content -LiteralPath $ready -Raw).Trim() -ne $version) {
-    Write-Host "LLM AUTOTUNE BOT  /  $version" -ForegroundColor Green
-    $launcher = Get-Command py.exe,python.exe -CommandType Application -ErrorAction SilentlyContinue |
-        Where-Object { $_.Source -notmatch '\\WindowsApps\\python.exe$' } |
-        Select-Object -First 1
-    if (!$launcher) {
-        Confirm-Step 'Install Python 3.12 with Windows Package Manager?'
-        Invoke-Checked 'winget.exe' @('install','--id','Python.Python.3.12','--exact','--source','winget','--scope','user')
-        $launcher = Get-Command "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" -CommandType Application
+$expectedModules = @('__init__.py','__main__.py','benchmark_display.py','cli.py','core.py','overview.py','profile_report.py','runtime.py')
+$installed = (Test-Path -LiteralPath $python) -and (Test-Path -LiteralPath $ready) -and ((Get-Content -LiteralPath $ready -Raw).Trim() -eq "$version`:$sourceStamp")
+if ($installed) {
+    foreach ($module in $expectedModules) {
+        if (!(Test-Path -LiteralPath (Join-Path $app "llm_autotune_bot\$module"))) { $installed = $false; break }
     }
-    $prefix = @()
-    if ($launcher.Name -eq 'py.exe') { $prefix += '-3' }
-    Invoke-Checked $launcher.Source ($prefix + @('-I','-c','import sys; sys.exit(int(sys.version_info < (3,10)))'))
-    if (!$flags.Count) { Confirm-Step 'Set up an isolated environment with Rich and psutil from PyPI?' }
+}
+if ($installed) {
+    & $python -I -B -c 'import rich, psutil' 2>$null
+    if ($LASTEXITCODE -ne 0) { $installed = $false }
+}
+if (!$installed -and ($flags -contains '--help' -or $flags -contains '-h')) {
+    Write-Host "LLM Autotune Bot $version"
+    Write-Host 'Run without --help once to confirm the isolated setup, then use --help for the full CLI reference.'
+    Write-Host 'Common options: --demo, --inventory, --exe PATH, --model-path PATH, --plan-only, --replay PLAN, --compare BASE NEW'
+    return
+}
+if ($env:OS -ne 'Windows_NT') { throw 'Use the Python entry point on this platform.' }
+if (!$installed) {
+    Write-Host "LLM AUTOTUNE BOT  /  $version" -ForegroundColor Green
+    function Find-Python {
+        $candidates = @()
+        $py = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($py) {
+            foreach ($selector in @('-3.12','-3.11','-3.10','-3')) {
+                $candidates += @{ Source = $py.Source; Prefix = @($selector) }
+            }
+        }
+        $plain = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue |
+            Where-Object { $_.Source -notmatch '\\WindowsApps\\python.exe$' } |
+            Select-Object -First 1
+        if ($plain) { $candidates += @{ Source = $plain.Source; Prefix = @() } }
+        foreach ($minor in @(312,311,310)) {
+            $known = "$env:LOCALAPPDATA\Programs\Python\Python$minor\python.exe"
+            if (Test-Path -LiteralPath $known) { $candidates += @{ Source = $known; Prefix = @() } }
+        }
+        foreach ($candidate in $candidates) {
+            $arguments = @($candidate.Prefix) + @('-I','-c','import sys; sys.exit(int(sys.version_info < (3,10)))')
+            & $candidate.Source @arguments 2>$null
+            if ($LASTEXITCODE -eq 0) { return $candidate }
+        }
+        return $null
+    }
+    $foundPython = Find-Python
+    if (!$foundPython) {
+        Confirm-Step 'Install Python 3.12 with Windows Package Manager?'
+        Invoke-Checked 'winget.exe' @('install','--id','Python.Python.3.12','--exact','--source','winget','--scope','user','--accept-package-agreements','--accept-source-agreements')
+        $foundPython = Find-Python
+        if (!$foundPython) { throw 'Python 3.10 or newer was not found after installation.' }
+    }
+    $launcher = [pscustomobject]@{ Source = $foundPython.Source }
+    $prefix = @($foundPython.Prefix)
+    Confirm-Step 'Set up an isolated environment with Rich and psutil from PyPI?'
     [void][IO.Directory]::CreateDirectory($root)
+    $setupLock = $null
+    for ($attempt = 0; $attempt -lt 240 -and !$setupLock; $attempt++) {
+        try {
+            $setupLock = [IO.File]::Open((Join-Path $root 'setup.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        } catch [IO.IOException] {
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    if (!$setupLock) { throw 'Another setup is still running.' }
+    try {
     if (!(Test-Path -LiteralPath $python)) { Invoke-Checked $launcher.Source ($prefix + @('-I','-m','venv',(Join-Path $root 'env'))) }
-    Invoke-Checked $python @('-I','-m','pip','install','--only-binary=:all:','--disable-pip-version-check','rich>=13,<16','psutil>=5.9,<8')
+    & $python -I -B -c 'import rich, psutil' 2>$null
+    if ($LASTEXITCODE -ne 0) { Invoke-Checked $python @('-I','-m','pip','install','--only-binary=:all:','--disable-pip-version-check','rich==15.0.0','psutil==7.2.2') }
     $sources = @{
     '__init__.py' = @'
 """LLM Autotune Bot."""
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 '@
     '__main__.py' = @'
@@ -52,7 +102,7 @@ def run():
         main()
     except (EOFError, KeyboardInterrupt):
         return 130
-    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, AttributeError, IndexError) as exc:
         Console(stderr=True).print(str(exc), markup=False, style="red")
         return 1
 
@@ -68,6 +118,7 @@ from __future__ import annotations
 
 from .profile_report import config_values, config_summary, explain, brief
 import random
+import statistics
 import time
 from rich.console import Group
 from rich.cells import cell_len
@@ -184,10 +235,23 @@ class BenchmarkDisplay:
         telemetry = result.get("telemetry", {})
         speed = result.get("speed", [])
         if speed:
+            def workload_median(key):
+                groups = {}
+                for point in speed:
+                    workload = (
+                        point.get("prompt_tokens"),
+                        point.get("output_tokens"),
+                        point.get("cached", 0),
+                    )
+                    groups.setdefault(workload, []).append(point[key])
+                return statistics.median(
+                    statistics.median(values) for values in groups.values()
+                )
+
             self.latest = {
                 **self.latest,
-                "decode": sum(x["decode_tok_s"] for x in speed) / len(speed),
-                "prefill": sum(x["prefill_tok_s"] for x in speed) / len(speed),
+                "decode": workload_median("decode_tok_s"),
+                "prefill": workload_median("prefill_tok_s"),
             }
         self.latest = {
             **self.latest,
@@ -202,7 +266,7 @@ class BenchmarkDisplay:
         self.last = (self.last + [(self.candidate, verdict)])[-3:]
         self.phase = verdict
         if not self.live:
-            self.console.print(f"{self.candidate}: {verdict}")
+            self.console.print(Text(f"{self.candidate}: {verdict}"))
 
     # Observed film-like glyph inventory, using Unicode substitutes for mirrored shapes.
     KANA = "ﾊﾋｼﾂｳｰﾅﾐﾓﾆｻﾜｵﾘﾎﾏｴｷﾑﾃｹﾒｶﾕﾗｾﾈｽﾀﾇ"
@@ -413,7 +477,7 @@ from .core import (
     PATH_KEYS,
     command,
 )
-from .runtime import exclusive, measure, rank
+from .runtime import args_for, exclusive, measure, rank
 from .benchmark_display import BenchmarkDisplay
 from .profile_report import (
     review_result,
@@ -445,6 +509,28 @@ CONSOLE = Console(
 REPORT_PATH = HERE / "all-profiles.ini"
 REPORT_CATALOG = {}
 REPORT_DIRS = []
+
+
+class SafetyStop(RuntimeError):
+    """A safety limit stopped the current plan; do not continue with more models."""
+
+
+def csv_safe(value):
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
+def workload_median(speed, key):
+    import statistics
+
+    groups = {}
+    for point in speed:
+        workload = (point.get("prompt_tokens"), point.get("output_tokens"), point.get("cached", 0))
+        groups.setdefault(workload, []).append(point[key])
+    if not groups:
+        return None
+    return statistics.median(statistics.median(values) for values in groups.values())
 
 
 def now():
@@ -505,10 +591,13 @@ def model_row(path):
     path = Path(path).resolve()
     meta = gguf_header(path)
     arch = meta.get("general.architecture", "")
+    if not isinstance(arch, str):
+        arch = ""
     prefix = arch + "."
+    display_name = meta.get("general.name")
     return dict(
         path=str(path),
-        name=meta.get("general.name") or path.stem,
+        name=display_name if isinstance(display_name, str) and display_name else path.stem,
         filename=path.name,
         role=classify(path, meta),
         architecture=arch,
@@ -523,11 +612,17 @@ def read_catalog(path):
     if not path:
         return {"models": [], "recommendations": []}
     path = Path(path).expanduser()
-    return (
-        json.loads(path.read_text("utf8"))
-        if path.exists()
-        else {"models": [], "recommendations": []}
-    )
+    if not path.is_file():
+        raise ValueError(f"Catalog not found: {path}")
+    catalog = json.loads(path.read_text("utf8"))
+    if not isinstance(catalog, dict):
+        raise ValueError("Catalog must be a JSON object")
+    for key in ("models", "recommendations"):
+        if key in catalog and not isinstance(catalog[key], list):
+            raise ValueError(f"Catalog field {key} must be a list")
+    catalog.setdefault("models", [])
+    catalog.setdefault("recommendations", [])
+    return catalog
 
 
 def choose_table(items, title, fields):
@@ -544,7 +639,7 @@ def choose_table(items, title, fields):
         for name, _ in fields:
             table.add_column(name, overflow="fold")
         for i, row in enumerate(items[start : start + page_size], start + 1):
-            table.add_row(str(i), *[str(get(row)) for _, get in fields])
+            table.add_row(str(i), *[Text(str(get(row))) for _, get in fields])
         CONSOLE.print(table)
         choice = (
             Prompt.ask("Number selects · N next · P previous · Q back", default="q").strip().lower()
@@ -643,25 +738,27 @@ def select_models(inventory, devices=False):
         if raw == "q":
             return []
         if raw != "all":
-            enabled = {
-                int(v) - 1
-                for v in raw.split(",")
-                if v.strip().isdigit() and 1 <= int(v) <= len(eligible)
-            }
+            values = [v.strip() for v in raw.split(",") if v.strip()]
+            invalid = [
+                v for v in values if not v.isdigit() or not 1 <= int(v) <= len(eligible)
+            ]
+            if invalid or not values:
+                raise ValueError("Invalid selection: " + ", ".join(invalid or [raw]))
+            enabled = {int(v) - 1 for v in values}
     return [r for i, r in enumerate(eligible) if i in enabled]
 
 
-def quick_test(args, exe, snapshot, catalog):
-    roots = (
-        [Path(x) for x in args.model_dir]
-        if args.model_dir
-        else [p for p in default_roots() if p.is_dir()]
-    )
-    with CONSOLE.status("Finding one small text model…"):
-        inventory = discover(roots)
+def quick_test(args, exe, snapshot, catalog, inventory=None, roots=None):
+    searched = [Path(x) for x in (roots or args.model_dir or [])]
+    if not searched:
+        searched = [p for p in default_roots() if p.is_dir()]
+    if inventory is None:
+        with CONSOLE.status("Finding one small text model…"):
+            inventory = discover(searched)
     models = [r for r in inventory if r["role"] == "text"]
     if not models:
-        raise ValueError("No local text GGUF model found")
+        where = "; ".join(str(p) for p in searched) or "no model folder"
+        raise ValueError(f"No local text GGUF model found in: {where}")
     model = min(models, key=lambda r: r["size_bytes"])
     ids = [
         r
@@ -691,7 +788,7 @@ def quick_test(args, exe, snapshot, catalog):
     plan = create_plan(exe, snapshot, model, name, candidates, settings(args))
     target = Path(args.output) / f"quick-{name}-{snapshot['state']}-{now()}"
     if args.plan_only:
-        atomic_json(target.with_suffix(".json"), plan)
+        atomic_json(Path(str(target) + ".json"), plan)
         return None
     return run_plan(exe, snapshot, plan, target)
 
@@ -723,12 +820,16 @@ def gpu_targets(snapshot):
 def choose_devices(args, snapshot):
     targets = gpu_targets(snapshot)
     if args.gpu:
+        if len(set(args.gpu)) != len(args.gpu):
+            raise ValueError("Duplicate GPU selection")
+        if "all" in args.gpu and len(args.gpu) > 1:
+            raise ValueError("Use --gpu all on its own")
         selected = (
             targets
             if "all" in args.gpu
             else [x for x in targets if x["id"] in args.gpu or x.get("uuid") in args.gpu]
         )
-        if not selected:
+        if len(selected) != (len(targets) if "all" in args.gpu else len(args.gpu)):
             raise ValueError("Selected GPU is unavailable")
     else:
         display = [
@@ -790,11 +891,17 @@ def asset_stat(path):
     import re
 
     match = re.search(r"-00001-of-(\d{5})\.gguf$", path.name, re.I)
-    paths = (
-        list(path.parent.glob(path.name[: match.start()] + "-*-of-" + match.group(1) + ".gguf"))
-        if match
-        else [path]
-    )
+    if match:
+        total = int(match.group(1))
+        paths = [
+            path.parent / (path.name[: match.start()] + f"-{index:05d}-of-{match.group(1)}.gguf")
+            for index in range(1, total + 1)
+        ]
+        missing = [str(p) for p in paths if not p.is_file()]
+        if missing:
+            raise FileNotFoundError("Missing GGUF shard: " + missing[0])
+    else:
+        paths = [path]
     return {str(p): dict(size=p.stat().st_size, mtime_ns=p.stat().st_mtime_ns) for p in paths}
 
 
@@ -925,6 +1032,7 @@ def run_plan(exe, snapshot, plan, output, refine=0):
     for name in ("cli.py", "core.py", "runtime.py", "profile_report.py", "benchmark_display.py"):
         shutil.copy2(HERE / name, frozen / name)
     results = []
+    safety_error = None
     candidates = plan["candidates"]
     completed = set()
     realized = []
@@ -964,6 +1072,9 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                         warmups=settings.get("warmups", 0),
                         minimum_vram=settings.get("minimum_vram", 256),
                         on_status=display.status,
+                        runtime_version=snapshot.get("runtime_version"),
+                        gpu_uuid=(gpu or {}).get("uuid"),
+                        device_state=state,
                     )
                     if result["status"] == "failed" and any(
                         x in str(result.get("error", "")).lower()
@@ -975,6 +1086,8 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                         )
                     ):
                         first_error = result["error"]
+                        results.append(result)
+                        atomic_json(out / "results.json", results)
                         display.status("Transient local connection reset; retrying")
                         result = measure(
                             exe,
@@ -994,8 +1107,12 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                             warmups=settings.get("warmups", 0),
                             minimum_vram=settings.get("minimum_vram", 256),
                             on_status=display.status,
+                            runtime_version=snapshot.get("runtime_version"),
+                            gpu_uuid=(gpu or {}).get("uuid"),
+                            device_state=state,
                         )
                         result["previous_attempt_error"] = first_error
+                        result["attempt"] = 2
                     result = review_result(result, settings.get("vision_expected"))
                     results.append(result)
                     realized.append(candidate)
@@ -1007,12 +1124,17 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                         "system RAM reserve reached",
                         "pagefile growth exceeded 512 MiB",
                         "GPU temperature limit reached",
+                        "VRAM reserve reached",
+                        "VRAM telemetry unavailable",
                         "GPU already occupied, release existing work first",
                     ):
+                        safety_error = result["error"]
                         break
                 else:
                     if round_number == 0 and refine:
-                        choices = rank(results, model_id, state)
+                        choices = rank(
+                            results, model_id, state, reserve=settings.get("minimum_vram", 256)
+                        )
                         best = next((x for x in choices if x["purpose"] == "text"), None)
                         if best:
                             next_round = [
@@ -1038,6 +1160,7 @@ def run_plan(exe, snapshot, plan, output, refine=0):
             "error",
             "prefill_tok_s",
             "decode_tok_s",
+            "ttft_s",
             "seconds_per_token",
             "quality_correct",
             "quality_total",
@@ -1065,20 +1188,21 @@ def run_plan(exe, snapshot, plan, output, refine=0):
             telemetry = r["telemetry"]
             resolved = r.get("resolved", {})
             needle = r.get("needle", {})
-            avg = lambda k: round(sum(x[k] for x in speed) / len(speed), 5) if speed else ""
+            avg = lambda k: round(workload_median(speed, k), 5) if speed else ""
             writer.writerow(
                 dict(
-                    candidate=r["label"],
-                    note=r.get("note", ""),
+                    candidate=csv_safe(r["label"]),
+                    note=csv_safe(r.get("note", "")),
                     answer_errors=json.dumps(r.get("answer_errors", []), ensure_ascii=False),
                     profile_json=json.dumps(config_values(r["profile"]), ensure_ascii=False),
                     settings_help_json=json.dumps(
                         {k: explain(k) for k in config_values(r["profile"])}, ensure_ascii=False
                     ),
                     status=r["status"],
-                    error=r.get("error", ""),
+                    error=csv_safe(r.get("error", "")),
                     prefill_tok_s=avg("prefill_tok_s"),
                     decode_tok_s=avg("decode_tok_s"),
+                    ttft_s=avg("ttft_s") if speed and "ttft_s" in speed[0] else "",
                     seconds_per_token=avg("seconds_per_token"),
                     quality_correct=sum(x["correct"] for x in quality),
                     quality_total=len(quality),
@@ -1104,12 +1228,15 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                     },
                 )
             )
-    recommended = rank(results, model_id, state)
+    recommended = rank(
+        results, model_id, state, reserve=plan["settings"].get("minimum_vram", 256)
+    )
     atomic_json(
         out / "summary.json",
         {
             "completed": len(results),
             "successful": sum(r["status"] == "success" for r in results),
+            "safety_error": safety_error,
             "recommendations": recommended,
         },
     )
@@ -1125,6 +1252,8 @@ def run_plan(exe, snapshot, plan, output, refine=0):
             border_style="green",
         )
     )
+    if safety_error:
+        raise SafetyStop(safety_error)
     return out
 
 
@@ -1249,9 +1378,12 @@ def tune_all(args, exe, snapshot, catalog, inventory):
             plan = create_plan(exe, snapshot, model, name, candidates, settings(local))
             target = Path(args.output) / f"auto-{name}-{snapshot['state']}-{now()}"
             if args.plan_only:
-                atomic_json(target.with_suffix(".json"), plan)
+                atomic_json(Path(str(target) + ".json"), plan)
             else:
                 run_plan(exe, snapshot, plan, target, args.refine)
+        except SafetyStop as error:
+            CONSOLE.print(f"[red]Safety stop: {error}. Remaining models were not started.[/]")
+            break
         except (OSError, ValueError, RuntimeError) as error:
             CONSOLE.print(f"[yellow]{name}: {error}[/]")
 
@@ -1276,8 +1408,8 @@ def recommendation_score(row, purpose):
     metrics = row.get("metrics", {})
     speed = metrics.get("speed", [])
     if speed:
-        decode = sum(r["decode_tok_s"] for r in speed) / len(speed)
-        prefill = sum(r["prefill_tok_s"] for r in speed) / len(speed)
+        decode = workload_median(speed, "decode_tok_s")
+        prefill = workload_median(speed, "prefill_tok_s")
         tests = metrics.get("quality", [])
         relevant = [
             x for x in tests if purpose not in ("coding", "vision") or x["task"].startswith(purpose)
@@ -1312,11 +1444,7 @@ def recommendation_score(row, purpose):
 def display_decode(row):
     metrics = row.get("metrics", {})
     speed = metrics.get("speed", [])
-    value = (
-        (sum(r["decode_tok_s"] for r in speed) / len(speed))
-        if speed
-        else metrics.get("text_decode")
-    )
+    value = workload_median(speed, "decode_tok_s") if speed else metrics.get("text_decode")
     return round(value, 2) if value is not None else "—"
 
 
@@ -1398,7 +1526,7 @@ def interactive(args, exe, snapshot, catalog):
                 if r["device_state"] == state and r["purpose"] == purpose
             ]
             records.sort(
-                key=lambda r: (r.get("protocol", ""), recommendation_score(r, purpose)),
+                key=lambda r: recommendation_score(r, purpose),
                 reverse=True,
             )
             selected = choose_table(
@@ -1426,7 +1554,7 @@ def interactive(args, exe, snapshot, catalog):
                 inventory = discover(
                     roots, lambda n, name: status.update(f"Reading GGUF headers · {n} · {name}")
                 )
-            atomic_json(HERE / "inventory.json", inventory)
+            atomic_json(Path(args.output) / "inventory.json", inventory)
             role = Prompt.ask(
                 "Role filter",
                 choices=[
@@ -1447,6 +1575,7 @@ def interactive(args, exe, snapshot, catalog):
                 "Discovered models",
                 [
                     ("Name", lambda r: r["name"]),
+                    ("Folder", lambda r: Path(r["path"]).parent.name),
                     ("Role", lambda r: r["role"]),
                     ("Arch", lambda r: r.get("architecture", "—")),
                     ("GiB", lambda r: f"{r.get('size_bytes', 0) / 1024**3:.2f}"),
@@ -1523,16 +1652,29 @@ def interactive(args, exe, snapshot, catalog):
                             drafts.append((kind, path))
             base["device"] = "CUDA0"
             ctx = IntPrompt.ask("Allocated context tokens", default=int(base.get("ctx-size", 8192)))
+            if ctx < 1:
+                CONSOLE.print("Context must be positive.")
+                continue
             base["ctx-size"] = str(ctx)
             extra_context = Prompt.ask(
                 "Additional contexts separated by comma (optional)", default=""
             ).strip()
-            ctxs = [int(v.strip()) for v in extra_context.split(",") if v.strip()]
+            try:
+                ctxs = [int(v.strip()) for v in extra_context.split(",") if v.strip()]
+            except ValueError:
+                CONSOLE.print("Additional contexts must be integers.")
+                continue
+            if any(value < 1 for value in ctxs):
+                CONSOLE.print("Additional contexts must be positive.")
+                continue
             custom = Prompt.ask(
                 "Advanced variation KEY=VALUE1;VALUE2 (optional)", default=""
             ).strip()
             variations = []
             if custom:
+                if "=" not in custom:
+                    CONSOLE.print("Variation must use KEY=VALUE1;VALUE2.")
+                    continue
                 key, values = custom.split("=", 1)
                 variations.append((key.removeprefix("--"), values.split(";")))
             candidates = candidate_profiles(
@@ -1558,8 +1700,14 @@ def interactive(args, exe, snapshot, catalog):
                 f"{len(candidates)} supported candidate variants. Max initial trials (0 = all)",
                 default=min(16, len(candidates)),
             )
+            if count < 0:
+                CONSOLE.print("Candidate count must not be negative.")
+                continue
             candidates = candidates[:count] if count else candidates
             args.needle = IntPrompt.ask("Needle test tokens (0 = fast scan)", default=0)
+            if args.needle < 0:
+                CONSOLE.print("Needle tokens must not be negative.")
+                continue
             if "mmproj" in base:
                 args.vision_image = (
                     Prompt.ask("Vision test image path (optional)", default="").strip(' "') or None
@@ -1627,16 +1775,18 @@ def interactive(args, exe, snapshot, catalog):
                     "Model folders separated by ; (Enter = standard paths)",
                     default=";".join(defaults) or ".",
                 )
+                roots = [Path(v.strip(' "')) for v in text.split(";") if v.strip()]
                 with CONSOLE.status("Reading GGUF headers…"):
-                    inventory = discover(
-                        [Path(v.strip(' "')) for v in text.split(";") if v.strip()]
-                    )
+                    inventory = discover(roots)
             selected = select_models(inventory)
             if not selected or not choose_devices(args, snapshot):
                 continue
             args.max_candidates = IntPrompt.ask(
                 "Candidate budget per model (0 = all generated variants)", default=3
             )
+            if args.max_candidates < 0:
+                CONSOLE.print("Candidate budget must not be negative.")
+                continue
             if Confirm.ask(
                 f"Start sequential trials for {len(selected)} selected models?", default=False
             ):
@@ -1660,7 +1810,16 @@ def interactive(args, exe, snapshot, catalog):
                     )
                     else 0
                 )
-                quick_test(args, exe, snapshot, catalog)
+                if not inventory:
+                    defaults = [str(p) for p in (roots or default_roots()) if Path(p).is_dir()]
+                    text = Prompt.ask(
+                        "Model folders separated by ; (Enter = standard paths)",
+                        default=";".join(defaults) or ".",
+                    )
+                    roots = [Path(v.strip(' "')) for v in text.split(";") if v.strip()]
+                    with CONSOLE.status("Reading GGUF headers…"):
+                        inventory = discover(roots)
+                quick_test(args, exe, snapshot, catalog, inventory=inventory, roots=roots)
                 if finish_menu():
                     return
         elif choice == "8":
@@ -1759,6 +1918,31 @@ def main():
     args = ap.parse_args()
     if not 0 <= args.warmups <= 5 or args.vram_reserve < 100:
         ap.error("Use 0–5 warmups and at least 100 MiB free VRAM.")
+    if args.gpu_index < 0 or args.refine < 0 or args.needle < 0:
+        ap.error("GPU index, refine count and needle tokens must not be negative.")
+    primary_modes = [
+        name
+        for name, enabled in (
+            ("--demo", args.demo),
+            ("--compare", bool(args.compare)),
+            ("--inventory", args.inventory),
+            ("--hardware", args.hardware),
+            ("--report-only", args.report_only),
+            ("--quick-test", args.quick_test),
+            ("--all", args.all),
+            ("--replay", bool(args.replay)),
+            ("--model-id/--model-path/--base-profile", bool(args.model_id or args.model_path or args.base_profile)),
+        )
+        if enabled
+    ]
+    if len(primary_modes) > 1:
+        ap.error("Choose only one primary mode: " + ", ".join(primary_modes))
+    for draft in args.draft:
+        if "=" not in draft or not all(draft.split("=", 1)):
+            ap.error("Draft must use KIND=PATH.")
+    for variation in args.vary:
+        if "=" not in variation or not all(variation.split("=", 1)):
+            ap.error("Variation must use KEY=VALUE1;VALUE2.")
     from .overview import show_demo, compare_files
 
     if args.demo:
@@ -1789,7 +1973,7 @@ def main():
     exe = Path(args.exe).resolve()
     exe.is_file() or fail("No llama-server found. Use --exe with a trusted binary.")
     if not args.state:
-        args.state = "baseline"
+        args.state = "unknown"
     snapshot = state_summary(exe, args.state)
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
@@ -1832,6 +2016,20 @@ def main():
         return
     if args.replay:
         plan = json.loads(Path(args.replay).read_text("utf8"))
+        if not isinstance(plan, dict) or not isinstance(plan.get("candidates"), list):
+            raise ValueError("Replay plan must be a JSON object with a candidates list")
+        if not plan.get("model_id") or not plan["candidates"]:
+            raise ValueError("Replay plan needs model_id and at least one candidate")
+        supported, _ = options(exe)
+        for candidate in plan["candidates"]:
+            if not isinstance(candidate, dict) or not isinstance(candidate.get("profile"), dict):
+                raise ValueError("Replay candidate needs a profile object")
+            args_for(exe, 0, candidate["profile"], supported)
+        if args.plan_only:
+            CONSOLE.print(
+                f"Replay plan: {plan.get('model_id', 'unknown')} · {len(plan['candidates'])} variants · plan only, nothing was executed"
+            )
+            return
         run_plan(exe, snapshot, plan, out / f"{plan['model_id']}-{args.state}-{now()}")
         return
     if args.model_id or args.model_path or args.base_profile:
@@ -1888,6 +2086,8 @@ def main():
 from __future__ import annotations
 
 import configparser
+import csv
+import io
 import hashlib
 import json
 import os
@@ -1943,7 +2143,12 @@ def command(exe, args):
         timeout=30,
         cwd=Path(exe).resolve().parent,
     )
-    return result.stdout + "\n" + result.stderr
+    output = result.stdout + "\n" + result.stderr
+    if result.returncode:
+        raise RuntimeError(
+            f"Runtime command failed ({result.returncode}): " + output.strip()[-500:]
+        )
+    return output
 
 
 def options(exe):
@@ -2070,10 +2275,15 @@ def nvidia_devices():
     except (OSError, subprocess.SubprocessError):
         return []
     result = []
-    for line in out.strip().splitlines():
-        item = dict(zip(fields, [x.strip() for x in line.split(",")]))
-        for k in ("index", "memory.total", "memory.free", "memory.used"):
-            item[k] = int(item[k])
+    for row in csv.reader(io.StringIO(out.strip())):
+        if len(row) != len(fields):
+            continue
+        item = dict(zip(fields, [x.strip() for x in row]))
+        try:
+            for k in ("index", "memory.total", "memory.free", "memory.used"):
+                item[k] = int(float(item[k]))
+        except ValueError:
+            continue
         result.append(item)
     return result
 
@@ -2278,6 +2488,8 @@ def discover(roots, progress=None):
                     if unique in visited:
                         continue
                     visited.add(unique)
+                    if not path.is_file():
+                        continue
                     split = re.search(r"-(\d{5})-of-(\d{5})\.gguf$", name, re.I)
                     if split and int(split.group(1)) != 1:
                         continue
@@ -2285,16 +2497,26 @@ def discover(roots, progress=None):
                     role = classify(path, meta)
                     size = path.stat().st_size
                     if split:
-                        pattern = name[: split.start()] + "-*-of-" + split.group(2) + ".gguf"
-                        pieces = list(path.parent.glob(pattern))
+                        total = int(split.group(2))
+                        pieces = []
+                        for index in range(1, total + 1):
+                            piece = path.parent / (
+                                name[: split.start()]
+                                + f"-{index:05d}-of-{split.group(2)}.gguf"
+                            )
+                            if piece.is_file():
+                                pieces.append(piece)
                         size = sum(p.stat().st_size for p in pieces)
-                        if len(pieces) != int(split.group(2)):
+                        if len(pieces) != total:
                             role = "incomplete"
                     arch = meta.get("general.architecture", "unknown")
+                    if not isinstance(arch, str) or not arch:
+                        arch = "unknown"
                     prefix = arch + "."
+                    display_name = meta.get("general.name")
                     row = dict(
                         path=str(path),
-                        name=meta.get("general.name") or path.stem,
+                        name=display_name if isinstance(display_name, str) and display_name else path.stem,
                         filename=name,
                         role=role,
                         architecture=arch,
@@ -2309,7 +2531,7 @@ def discover(roots, progress=None):
                     found.append(row)
                     if progress:
                         progress(len(found), name)
-                except (OSError, ValueError, struct.error) as error:
+                except (OSError, ValueError, TypeError, struct.error) as error:
                     found.append(
                         dict(
                             path=str(path),
@@ -2320,16 +2542,22 @@ def discover(roots, progress=None):
                             size_bytes=0,
                         )
                     )
-    return sorted(found, key=lambda row: (row["role"], row["name"].lower()))
+    return sorted(found, key=lambda row: (row["role"], str(row["name"]).lower()))
 
 
 def seed_profile(model, supported, device, context=8192):
     if model["role"] not in ("text", "embedding", "rerank", "asr"):
         raise ValueError("GGUF is not an executable base-model candidate")
+    try:
+        model_context = int(model.get("context") or context)
+    except (TypeError, ValueError):
+        model_context = context
+    if model_context < 1:
+        raise ValueError("Model context must be positive")
     result = {
         "model": model["path"],
         "device": device,
-        "ctx-size": str(min(int(model.get("context") or context), context)),
+        "ctx-size": str(min(model_context, context)),
         "n-gpu-layers": "99",
         "threads": "6",
         "threads-batch": "6",
@@ -2340,7 +2568,8 @@ def seed_profile(model, supported, device, context=8192):
         "cache-type-k": "q8_0",
         "cache-type-v": "q8_0",
     }
-    if model.get("experts") and "cpu-moe" in supported:
+    experts = model.get("experts")
+    if isinstance(experts, (int, float)) and experts > 0 and "cpu-moe" in supported:
         result["cpu-moe"] = "true"
         if "moe-cache-fit" in supported:
             result["moe-cache-fit"] = "true"
@@ -2410,9 +2639,33 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
         "device",
         "spec-draft-device",
         "mmproj-device",
+        "model-url",
+        "model-repo",
+        "model-url-draft",
+        "hf-repo",
+        "hf-file",
+        "api-key",
+        "api-key-file",
+        "path",
+        "rpc",
+        "models-dir",
+        "models-preset",
+        "tools",
+        "webui",
+        "webui-config-file",
+        "log-file",
+        "ssl-key-file",
+        "ssl-cert-file",
+        "system-prompt-file",
+        "jinja-file",
+        "chat-template-file",
     }
     for key, values in variations:
-        if key in protected or key not in supported:
+        if (
+            key in protected
+            or key.startswith(("hf-", "rpc-", "api-key", "ssl-", "webui-"))
+            or key not in supported
+        ):
             raise ValueError("Unsupported or protected variation --" + key)
         for value in values:
             replace(f"custom {key}={value}", **{key: value})
@@ -2447,7 +2700,7 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
                     ),
                 }
             )
-            if "spec-draft-device" in supported:
+            if "spec-draft-device" in supported and base.get("device"):
                 row["spec-draft-device"] = base["device"]
             if "n-gpu-layers-draft" in supported:
                 row["n-gpu-layers-draft"] = "99"
@@ -2481,10 +2734,23 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
                 add("MoE cache " + str(amount) + " MiB", row)
         for share in ("0", "0.1", "0.25"):
             replace("MoE CPU miss share " + share, **{"moe-cache-cpu-share": share})
+    try:
+        batch_size = int(base.get("batch-size", "2048"))
+    except ValueError:
+        batch_size = 2048
     for size in (256, 1024):
-        replace("microbatch " + str(size), **{"ubatch-size": size})
+        if size <= batch_size:
+            replace("microbatch " + str(size), **{"ubatch-size": size})
     for size in (512, 2048):
-        replace("batch " + str(size), **{"batch-size": size})
+        row = dict(base)
+        row["batch-size"] = str(size)
+        try:
+            if int(row.get("ubatch-size", "0")) > size:
+                row["ubatch-size"] = str(size)
+        except ValueError:
+            pass
+        if "batch-size" in supported:
+            add("batch " + str(size), row)
     for ctx in contexts:
         if not model.get("context") or ctx <= int(model["context"]):
             replace("context " + str(ctx), **{"ctx-size": ctx})
@@ -2497,9 +2763,17 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
     if "fit" in supported:
         replace("automatic layer fit", fit="on")
     if "no-mmap" in supported:
-        replace("no mmap", **{"no-mmap": "true"})
+        row = dict(base)
+        row.pop("mmap", None)
+        row.pop("load-mode", None)
+        row["no-mmap"] = "true"
+        add("no mmap", row)
     if "load-mode" in supported:
-        replace("mapped weights", **{"load-mode": "mmap"})
+        row = dict(base)
+        row.pop("mmap", None)
+        row.pop("no-mmap", None)
+        row["load-mode"] = "mmap"
+        add("mapped weights", row)
     if "no-kv-offload" in supported:
         replace("CPU KV cache", **{"no-kv-offload": "true"})
     if "cache-reuse" in supported:
@@ -2541,19 +2815,50 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
     if "spec-draft-n-ubatch" in supported and base.get("spec-type", "").startswith("draft-"):
         for ub in (64, 128, 256):
             replace("draft microbatch " + str(ub), **{"spec-draft-n-ubatch": ub})
-    return variants if limit is None else variants[:limit]
+    if limit is None or len(variants) <= limit:
+        return variants
+    # Keep a small budget representative instead of spending it on one dimension.
+    def group(row):
+        label = row["label"].lower()
+        for name in ("custom", "draft", "kv", "moe", "microbatch", "batch", "context", "threads", "flash", "prompt", "fit", "load", "mapped", "no mmap", "cpu kv", "cache", "lazy", "separate", "unified", "lookup", "automatic", "no speculation"):
+            if label.startswith(name):
+                return name
+        return label.split()[0] if label else "other"
+
+    selected = variants[:1]
+    counts = {group(variants[0]): 1}
+    remaining = variants[1:]
+    while remaining and len(selected) < limit:
+        progressed = False
+        for row in list(remaining):
+            if len(selected) >= limit:
+                break
+            key = group(row)
+            if counts.get(key, 0) < 2:
+                selected.append(row)
+                counts[key] = counts.get(key, 0) + 1
+                remaining.remove(row)
+                progressed = True
+        if not progressed:
+            selected.extend(remaining[: limit - len(selected)])
+            break
+    return selected
 
 
 def profile_text(name, profile, description):
-    safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-")
-    comment = "; " + description.replace("\n", " ")
-    return (
-        "\n".join(
-            [comment, "[" + safe + "]"]
-            + [f"{k} = {v}" for k, v in profile.items() if k not in VOLATILE]
-        )
-        + "\n"
-    )
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(name)).strip("-") or "profile"
+    comment = "; " + re.sub(r"[\r\n]+", " ", str(description))
+    lines = [comment, "[" + safe + "]"]
+    for key, value in profile.items():
+        if key in VOLATILE:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", str(key)):
+            raise ValueError("Invalid profile option: " + str(key))
+        text = str(value)
+        if "\n" in text or "\r" in text:
+            raise ValueError("Profile values must not contain line breaks: " + str(key))
+        lines.append(f"{key} = {text}")
+    return "\n".join(lines) + "\n"
 
 
 def export_profiles(path, entries):
@@ -2567,12 +2872,17 @@ def export_profiles(path, entries):
         sections.append(content)
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", label).strip("-")
         (directory / (safe + ".ini")).write_text(content, "utf8")
-    (directory / "all-profiles.ini").write_text("\n".join(sections), "utf8")
+    target = directory / "all-profiles.ini"
+    if target.exists():
+        target.replace(directory / "all-profiles.ini.bak")
+    target.write_text("\n".join(sections), "utf8")
     atomic_json(directory / "profiles.json", entries)
 
 def screening_profiles(candidates, supported, model, contexts):
     """Offer small changes first, retaining the original as the reference."""
-    base = candidates[0]["profile"]
+    if not candidates:
+        return []
+    base = dict(candidates[0]["profile"])
     rows = []
     seen = set()
 
@@ -2586,7 +2896,7 @@ def screening_profiles(candidates, supported, model, contexts):
         if all(key in supported for key in settings):
             add(label, {**base, **{k: str(v) for k, v in settings.items()}})
 
-    add(candidates[0]["label"], base)
+    add(candidates[0]["label"], dict(base))
     for context in contexts:
         if context > 0 and (not model.get("context") or context <= int(model["context"])):
             vary(f"Context {context}", **{"ctx-size": context})
@@ -2666,6 +2976,8 @@ def read_run(path):
         raise ValueError("Expected a results.json array.")
     result = {}
     for item in rows:
+        if not isinstance(item, dict):
+            raise ValueError("Each result row must be a JSON object.")
         k = item.get("fingerprint")
         if not k or k in result:
             raise ValueError("Each row needs a unique profile fingerprint.")
@@ -2682,12 +2994,33 @@ def compare_files(console, base, candidate):
             continue
         if x.get("warmups", 0) != y.get("warmups", 0):
             continue
+        for field in ("repeats", "generated", "prompt_sizes"):
+            if x.get(field) is not None and y.get(field) is not None and x.get(field) != y.get(field):
+                break
+        else:
+            pass
+        if any(
+            x.get(field) is not None and y.get(field) is not None and x.get(field) != y.get(field)
+            for field in ("repeats", "generated", "prompt_sizes")
+        ):
+            continue
         if x.get("profile") != y.get("profile") or x.get("role") != y.get("role"):
             continue
-        pairs = paired(x, y)
-        if pairs:
-            compare(console, str(x.get("label", "Profile")), pairs, False)
-            compared += 1
+        # Do not present hardware/runtime/quality changes as a pure profile gain.
+        for field in ("runtime_version", "gpu_uuid", "device_state"):
+            if x.get(field) is not None and y.get(field) is not None and x.get(field) != y.get(field):
+                break
+        else:
+            quality_x = [(q.get("task"), q.get("correct")) for q in x.get("quality", [])]
+            quality_y = [(q.get("task"), q.get("correct")) for q in y.get("quality", [])]
+            if quality_x and quality_y and quality_x != quality_y:
+                continue
+            pairs = paired(x, y)
+            if pairs:
+                compare(console, str(x.get("label", "Profile")), pairs, False)
+                compared += 1
+            continue
+        continue
     console.print(
         f"  Compared {compared} profiles. Unmatched or invalid: {len(old.keys() | new.keys()) - compared}."
     )
@@ -2712,6 +3045,11 @@ def paired(old, new):
             pairs.append((label, unit, a, b, direction))
 
     add("Model load", "s", old.get("load_s"), new.get("load_s"), -1)
+    ttft = []
+    for x in (old, new):
+        values = [point.get("ttft_s") for point in x.get("speed", [])]
+        ttft.append(median(values) if values and all(isinstance(v, (int, float)) for v in values) else None)
+    add("Time to first token", "s", ttft[0], ttft[1], -1)
     for field, name, unit in [
         ("peak_vram_MiB", "Peak VRAM", "MiB"),
         ("mean_W", "Mean power", "W"),
@@ -3355,7 +3693,7 @@ def assessment(row):
     ram = [r["min_ram_GiB"] for r in resources if r.get("min_ram_GiB") is not None]
     pages = [r["page_growth_GiB"] for r in resources if r.get("page_growth_GiB") is not None]
     safe = bool(
-        reserves and ram and pages and min(reserves) >= 384 and min(ram) >= 4 and max(pages) <= 0.5
+        reserves and ram and pages and min(reserves) >= 256 and min(ram) >= 4 and max(pages) <= 0.5
     )
     categories["low-memory"] = {
         "status": "pass" if safe else "partial" if reserves else "untested",
@@ -3370,7 +3708,8 @@ def collect(catalog, directories):
     grouped = {}
 
     def add(model, state, profile, protocol, metrics, label, device=None, runtime=None):
-        key = (model, state, fingerprint(profile))
+        device_key = (device or {}).get("uuid") or (device or {}).get("id") or profile.get("device", "unknown")
+        key = (model, state, fingerprint(profile), device_key, runtime or "archive")
         row = grouped.setdefault(
             key,
             {
@@ -3393,7 +3732,7 @@ def collect(catalog, directories):
         if item not in row["evidence"]:
             row["evidence"].append(item)
 
-    for r in catalog.get("models", []):
+    for r in catalog.get("models", []) if isinstance(catalog, dict) else []:
         for state in ("baseline", "candidate"):
             metrics = r.get(state)
             if metrics and metrics.get("completed", True):
@@ -3427,10 +3766,11 @@ def collect(catalog, directories):
                             "live screening",
                             r,
                             r["label"],
-                            next(iter(plan.get("settings", {}).get("gpu_selection") or []), None),
-                            hardware.get("runtime_version"),
+                            next(iter(plan.get("settings", {}).get("gpu_selection") or []), None)
+                            or ({"uuid": r["gpu_uuid"]} if r.get("gpu_uuid") else None),
+                            r.get("runtime_version") or hardware.get("runtime_version"),
                         )
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 continue
     rows = list(grouped.values())
     for row in rows:
@@ -3482,7 +3822,7 @@ def rank_key(row, purpose=None):
     if purpose == "long-text":
         return (grade, safe, long, accuracy, passed, speed)
     if purpose == "fast-response":
-        return (grade, safe, preferred["protocol"] == "matched A/B archive", speed, accuracy)
+        return (grade, safe, speed, accuracy)
     if purpose == "low-memory":
         return (grade, safe, ratings["low-memory"].get("min_vram_free_MiB") or 0, passed, accuracy)
     return (
@@ -3491,7 +3831,6 @@ def rank_key(row, purpose=None):
         passed,
         accuracy,
         -partial,
-        preferred["protocol"] == "matched A/B archive",
         long,
         speed,
     )
@@ -3539,8 +3878,8 @@ def model_table(rows, state):
     for label in (
         "Model",
         "Profiles",
-        "Passed task probes",
-        "Partial / limitations",
+        "Passed in any profile",
+        "Partial / limitations in any profile",
         "Long coding",
     ):
         table.add_column(label, overflow="fold")
@@ -3552,10 +3891,10 @@ def model_table(rows, state):
             c for r in group for c in CATEGORIES if r["use_cases"][c]["status"] == "partial"
         } - passed
         table.add_row(
-            model,
+            Text(str(model)),
             str(len(group)),
-            ", ".join(c for c in CATEGORIES if c in passed) or "—",
-            ", ".join(c for c in CATEGORIES if c in partial) or "—",
+            Text(", ".join(c for c in CATEGORIES if c in passed) or "—"),
+            Text(", ".join(c for c in CATEGORIES if c in partial) or "—"),
             next(
                 (
                     status
@@ -3598,13 +3937,13 @@ def top_table(rows, model, state, purpose=None):
         build = re.search(r"build\s+(\d+)", e.get("runtime", ""))
         runtime = "b" + build.group(1) if build else "archive"
         table.add_row(
-            f"{i}. {label}\n{r['id']} · {r['profile'].get('device', '?')}\n{runtime}",
+            Text(f"{i}. {label}\n{r['id']} · {r['profile'].get('device', '?')}\n{runtime}"),
             f"{speed:.2f}" if speed is not None else "—",
             f"{r['profile'].get('ctx-size', '—')} / {v}",
             f"{reserve} MiB" if reserve is not None else "—",
-            categories_text(r),
-            categories_text(r, ("partial", "fail")),
-            r["use_cases"]["long-coding"]["status"] + (" · " + m["note"] if m.get("note") else ""),
+            Text(categories_text(r)),
+            Text(categories_text(r, ("partial", "fail"))),
+            Text(r["use_cases"]["long-coding"]["status"] + (" · " + m["note"] if m.get("note") else "")),
         )
     profiles = [
         r["profile"]
@@ -3629,7 +3968,7 @@ def export_report(path, rows):
         "# Profile defaults. Requests may override settings. KV q4/q8/f16: about 4/8/16 bits per value."
     ]
     lines.extend(
-        "# " + k + " = " + explain(k)
+        "# " + k + " = " + re.sub(r"[\r\n]+", " ", explain(k))
         for k in config_values({k: v for r in rows for k, v in r["profile"].items()})
     )
     groups = model_groups(rows)
@@ -3644,14 +3983,19 @@ def export_report(path, rows):
             lines.extend(
                 [
                     "",
-                    f"# Model: {model} | State: {state} | Top 3 rank: {ranks.get(row['id'], '—')}",
+                    "# Model: "
+                    + re.sub(r"[\r\n]+", " ", str(model))
+                    + f" | State: {state} | Top 3 rank: {ranks.get(row['id'], '—')}",
                     f"# Suitable (passed probes): {categories_text(row)}",
                     f"# Partial or failed: {categories_text(row, ('partial', 'fail'))}",
                     f"# profile-json={json.dumps(metadata, ensure_ascii=False, separators=(',', ':'), allow_nan=False)}",
                     f"[{section}]",
                 ]
             )
-            lines.append("# Profile: " + " | ".join(config_summary(row["profile"])))
+            lines.append(
+                "# Profile: "
+                + re.sub(r"[\r\n]+", " ", " | ".join(config_summary(row["profile"])))
+            )
             for e in row["evidence"]:
                 m = e["metrics"]
                 resource = m["resources"]
@@ -3659,7 +4003,7 @@ def export_report(path, rows):
                 needle = m["needle"]
                 lng = m.get("long_coding", {})
                 if m.get("note"):
-                    lines.append("# Note: " + m["note"])
+                    lines.append("# Note: " + re.sub(r"[\r\n]+", " ", str(m["note"])))
                 for issue in m.get("answer_errors", []):
                     lines.append("# Antwortfehler: " + json.dumps(issue, ensure_ascii=False))
                 resolved = m.get("resolved") or {}
@@ -3670,9 +4014,18 @@ def export_report(path, rows):
                 lines.append(
                     f"# Benchmark [{e['protocol']} / {e['runtime'].splitlines()[0]}]: decode={m.get('decode_tok_s')} tok/s | prefill={m.get('prefill_tok_s')} tok/s | load={m.get('load_s')} s | quality={quality.get('correct', 0)}/{quality.get('total', 0)} | VRAM={resource.get('peak_vram_MiB')} MiB | needle={needle.get('tokens', 0)} tokens, correct={needle.get('correct')} | long coding={lng.get('correct', 0)}/{lng.get('total', 0)} @ {lng.get('tokens', 0)} tokens"
                 )
-            lines.extend(f"{k} = {v}" for k, v in row["profile"].items() if k not in VOLATILE)
+            for key, value in row["profile"].items():
+                if key in VOLATILE:
+                    continue
+                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", str(key)):
+                    raise ValueError("Invalid profile option: " + str(key))
+                if "\n" in str(value) or "\r" in str(value):
+                    raise ValueError("Profile values must not contain line breaks: " + str(key))
+                lines.append(f"{key} = {value}")
     temporary = path.with_suffix(".ini.tmp")
     temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if path.exists():
+        os.replace(path, path.with_suffix(".ini.bak"))
     os.replace(temporary, path)
     return path
 
@@ -3688,12 +4041,14 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import socket
 import statistics
 import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import build_opener, ProxyHandler, Request
 import psutil
 from .core import atomic_json, nvidia_devices, PATH_KEYS, VOLATILE
@@ -3701,6 +4056,14 @@ from .core import atomic_json, nvidia_devices, PATH_KEYS, VOLATILE
 GIB = 1024**3
 OPENER = build_opener(ProxyHandler({}))
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_API_KEY = None
+
+
+def _headers():
+    headers = {"Content-Type": "application/json", "Connection": "close"}
+    if _API_KEY:
+        headers["Authorization"] = "Bearer " + _API_KEY
+    return headers
 
 
 def api(port, path, body=None, timeout=100):
@@ -3710,9 +4073,7 @@ def api(port, path, body=None, timeout=100):
         if body is None
         else json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     )
-    request = Request(
-        url, data=payload, headers={"Content-Type": "application/json", "Connection": "close"}
-    )
+    request = Request(url, data=payload, headers=_headers())
     # Retry only state-independent helpers and deterministic chat quality requests.
     # Completion throughput is retried at the whole-profile level, preserving timing semantics.
     attempts = 3 if path in ("/tokenize", "/detokenize", "/v1/chat/completions") else 1
@@ -3720,6 +4081,9 @@ def api(port, path, body=None, timeout=100):
         try:
             with OPENER.open(request, timeout=timeout) as response:
                 return json.load(response)
+        except HTTPError as error:
+            detail = error.read(2000).decode("utf8", "replace").strip()
+            raise RuntimeError(f"{path} returned HTTP {error.code}: {detail}") from error
         except OSError as error:
             text = str(error).lower()
             transient = any(
@@ -3737,6 +4101,39 @@ def api(port, path, body=None, timeout=100):
                     f"{path} ({len(payload) if payload else 0} bytes): {error}"
                 ) from error
             time.sleep(0.15 * (attempt + 1))
+
+
+def api_stream(port, path, body, timeout=180):
+    """Return (final event, seconds to first content event) for llama.cpp SSE."""
+    payload = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    request = Request(
+        f"http://127.0.0.1:{port}{path}", data=payload, headers=_headers()
+    )
+    start = time.perf_counter()
+    first_token_s = None
+    final = None
+    try:
+        with OPENER.open(request, timeout=timeout) as response:
+            for raw_line in response:
+                line = raw_line.decode("utf8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                event = json.loads(data)
+                if first_token_s is None and event.get("content"):
+                    first_token_s = time.perf_counter() - start
+                if event.get("stop") or event.get("timings"):
+                    final = event
+    except HTTPError as error:
+        detail = error.read(2000).decode("utf8", "replace").strip()
+        raise RuntimeError(f"{path} returned HTTP {error.code}: {detail}") from error
+    if final is None or "timings" not in final:
+        raise RuntimeError("Streaming completion ended without final timings")
+    if first_token_s is None:
+        raise RuntimeError("Streaming completion produced no content event")
+    return final, first_token_s
 
 
 def battery():
@@ -3881,11 +4278,9 @@ class Monitor:
                     failure = "system RAM reserve reached"
                 elif values["page_growth_GiB"] > 0.5:
                     failure = "pagefile growth exceeded 512 MiB"
-                elif (
-                    self.gpu
-                    and values.get("vram_free_MiB") is not None
-                    and values["vram_free_MiB"] < self.minimum_vram
-                ):
+                elif self.gpu and values.get("vram_free_MiB") is None:
+                    failure = "VRAM telemetry unavailable"
+                elif self.gpu and values["vram_free_MiB"] < self.minimum_vram:
                     failure = "VRAM reserve reached"
                 elif (
                     values.get("temperature_C") is not None
@@ -3901,7 +4296,9 @@ class Monitor:
                     break
         except Exception as error:
             if not self.stop.is_set():
-                self.failure = str(error)
+                self.failure = str(error) or error.__class__.__name__
+                if self.child and self.child.poll() is None:
+                    self.child.terminate()
 
     def check(self):
         if self.failure:
@@ -3916,7 +4313,11 @@ class Monitor:
         if self.thread:
             self.thread.join(3)
         if self.proc:
-            self.proc.wait(timeout=5)
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=5)
 
     def summary(self):
         def measure(key, func):
@@ -3953,9 +4354,85 @@ def args_for(exe, port, profile, supported):
         "spec-draft-type-k": "cache-type-k-draft",
         "spec-draft-type-v": "cache-type-v-draft",
     }
+    normalized = {}
     for key, value in profile.items():
         if key in VOLATILE:
             continue
+        canonical = aliases.get(key, key)
+        if canonical in normalized and str(normalized[canonical]) != str(value):
+            raise ValueError("Conflicting duplicate profile option: " + canonical)
+        normalized[canonical] = value
+    value_options = {
+        "flash-attn",
+        "fit",
+        "lazy-mode",
+        "load-mode",
+        "spec-type",
+        "split-mode",
+    }
+    for key, value in normalized.items():
+        allowed_prefixes = (
+            "cache-",
+            "spec-",
+            "draft-",
+            "moe-",
+            "cpu-moe",
+            "n-cpu-moe",
+            "threads",
+            "gpu-layers",
+            "n-gpu-layers",
+            "fit",
+            "kv-",
+            "no-kv-",
+            "temp",
+            "top-",
+            "min-p",
+            "repeat-",
+            "presence-",
+            "frequency-",
+            "reasoning",
+        )
+        allowed = {
+            "model",
+            "mmproj",
+            "mmproj-device",
+            "mmproj-offload",
+            "no-mmproj-offload",
+            "lora",
+            "device",
+            "device-draft",
+            "model-draft",
+            "ctx-size",
+            "batch-size",
+            "ubatch-size",
+            "parallel",
+            "flash-attn",
+            "load-mode",
+            "lazy-mode",
+            "mmap",
+            "no-mmap",
+            "split-mode",
+            "tensor-split",
+            "main-gpu",
+            "override-tensor",
+            "embeddings",
+            "embedding",
+            "reranking",
+            "rerank",
+            "pooling",
+            "seed",
+            "jinja",
+            "chat-template-kwargs",
+            "grammar",
+            "json-schema",
+            "samplers",
+            "sampler-seq",
+            "ignore-eos",
+            "n-predict",
+            "predict",
+        }
+        if key not in allowed and not key.startswith(allowed_prefixes):
+            raise ValueError("Unsupported profile option: " + key)
         if key in {
             "alias",
             "host",
@@ -3994,16 +4471,25 @@ def args_for(exe, port, profile, supported):
             or "\r" in str(value)
         ):
             raise ValueError("Invalid argument in local profile")
-        flag = key if key in supported else aliases.get(key, key)
+        flag = key
         if key in PATH_KEYS and not Path(value).is_file():
-            raise FileNotFoundError(value)
-        if str(value).lower() == "false":
+            raise FileNotFoundError("Profile file not found: " + str(value))
+        text = str(value).lower()
+        if text in ("true", "false") and key not in value_options:
+            if key == "mmap" and text == "false":
+                flag = "no-mmap"
+            elif key == "no-mmap" and text == "false":
+                flag = "mmap"
+            elif text == "false":
+                continue
+            if flag not in supported:
+                raise ValueError("Runtime does not support --" + flag)
+            args.append("--" + flag)
             continue
         if flag not in supported:
             raise ValueError("Runtime does not support --" + key)
         args.append("--" + flag)
-        if str(value).lower() != "true":
-            args.append(str(value))
+        args.append(str(value))
     return args
 
 
@@ -4043,7 +4529,11 @@ def quality(port, vision_image=None, vision_prompt=None, vision_expected=None):
         ),
     ]
     for purpose, prompt, answer in cases:
-        output, _ = chat(port, prompt)
+        try:
+            output, _ = chat(port, prompt)
+        except Exception as error:
+            tests.append(dict(task=purpose, correct=None, answer="", error=str(error)))
+            continue
         if purpose.startswith("coding"):
             try:
                 cleaned = re.sub(r"^```(?:python)?\s*|\s*```$", "", output.strip(), flags=re.I)
@@ -4066,14 +4556,17 @@ def quality(port, vision_image=None, vision_prompt=None, vision_expected=None):
                 "url": f"data:{mime};base64," + base64.b64encode(image.read_bytes()).decode()
             },
         }
-        output, _ = chat(port, vision_prompt, attachment, limit=128)
-        tests.append(
-            dict(
-                task="vision",
-                correct=all(w.casefold() in output.casefold() for w in vision_expected),
-                answer=output[:250],
+        try:
+            output, _ = chat(port, vision_prompt, attachment, limit=128)
+            tests.append(
+                dict(
+                    task="vision",
+                    correct=all(w.casefold() in output.casefold() for w in vision_expected),
+                    answer=output[:250],
+                )
             )
-        )
+        except Exception as error:
+            tests.append(dict(task="vision", correct=None, answer="", error=str(error)))
     return tests
 
 
@@ -4084,6 +4577,8 @@ def encode(port, text):
 
 
 def text_probe(port, size, generated, repeats, monitor):
+    if size < 1 or generated < 1 or repeats < 1:
+        raise ValueError("Prompt size, generated tokens and repeats must be positive")
     # Fixed length controlled corpus; generated token count is explicit and verified.
     raw = "".join(
         f"Line {i}: station {i % 47}, connecting trains {i % 7}, dwell time {1 + i % 4} minutes.\n"
@@ -4098,7 +4593,7 @@ def text_probe(port, size, generated, repeats, monitor):
     results = []
     for i in range(repeats):
         start = time.perf_counter()
-        data = api(
+        data, ttft_s = api_stream(
             port,
             "/completion",
             dict(
@@ -4109,6 +4604,7 @@ def text_probe(port, size, generated, repeats, monitor):
                 seed=42,
                 ignore_eos=True,
                 cache_prompt=False,
+                stream=True,
             ),
             timeout=180,
         )
@@ -4119,6 +4615,9 @@ def text_probe(port, size, generated, repeats, monitor):
         tg = int(timing["predicted_n"])
         cached = int(timing.get("cache_n", 0))
         rate = float(timing["predicted_per_second"])
+        prefill_rate = float(timing["prompt_per_second"])
+        if not (rate > 0 and prefill_rate > 0) or rate == float("inf") or prefill_rate == float("inf"):
+            raise RuntimeError("Invalid timing values returned by runtime")
         if pp != size or tg != generated or cached or data.get("truncated"):
             raise RuntimeError(f"Unmatched token workload: {pp}/{tg}/{cached}")
         results.append(
@@ -4127,9 +4626,10 @@ def text_probe(port, size, generated, repeats, monitor):
                 output_tokens=tg,
                 prefill_ms=timing.get("prompt_ms"),
                 decode_ms=timing.get("predicted_ms"),
-                prefill_tok_s=float(timing["prompt_per_second"]),
+                prefill_tok_s=prefill_rate,
                 decode_tok_s=rate,
                 seconds_per_token=1 / rate,
+                ttft_s=ttft_s,
                 seconds=elapsed,
                 cached=cached,
                 draft=timing.get("draft_n", 0),
@@ -4276,10 +4776,29 @@ def specialist(port, role, monitor, audio=None):
     results = []
     for _ in range(3):
         start = time.perf_counter()
+        try:
+            results.append(_specialist_once(port, role, monitor, audio, lines, start))
+        except Exception as error:
+            monitor.check()
+            results.append(
+                dict(seconds=time.perf_counter() - start, correct=False, answer="", error=str(error))
+            )
+    return results
+
+
+def _specialist_once(port, role, monitor, audio, lines, start):
         if role == "embedding":
             d = api(port, "/v1/embeddings", dict(model="autotune", input=lines))
-            correct = len(d["data"]) == 4 and all(
-                len(r["embedding"]) == len(d["data"][0]["embedding"]) for r in d["data"]
+            embeddings = [r["embedding"] for r in d["data"]]
+            correct = (
+                len(embeddings) == 4
+                and bool(embeddings[0])
+                and all(len(vector) == len(embeddings[0]) for vector in embeddings)
+                and all(
+                    isinstance(value, (int, float)) and value == value and abs(value) != float("inf")
+                    for vector in embeddings
+                    for value in vector
+                )
             )
         elif role == "rerank":
             d = api(
@@ -4287,7 +4806,8 @@ def specialist(port, role, monitor, audio=None):
                 "/v1/rerank",
                 dict(model="autotune", query="When does the station open?", documents=lines),
             )
-            correct = d["results"][0]["index"] == 0
+            indices = [r["index"] for r in d["results"]]
+            correct = indices[:1] == [0] and sorted(indices) == [0, 1, 2, 3]
         elif role == "asr":
             if not audio:
                 raise ValueError("ASR requires a WAV fixture")
@@ -4305,18 +4825,15 @@ def specialist(port, role, monitor, audio=None):
         else:
             raise ValueError(role)
         monitor.check()
-        results.append(
-            dict(
-                seconds=time.perf_counter() - start,
-                correct=correct,
-                answer=answer[:250]
-                if role == "asr"
-                else str([x.get("index") for x in d["results"]])
-                if role == "rerank"
-                else str([len(x["embedding"]) for x in d["data"]]),
-            )
+        return dict(
+            seconds=time.perf_counter() - start,
+            correct=correct,
+            answer=answer[:250]
+            if role == "asr"
+            else str([x.get("index") for x in d["results"]])
+            if role == "rerank"
+            else str([len(x["embedding"]) for x in d["data"]]),
         )
-    return results
 
 
 def measure(
@@ -4337,6 +4854,9 @@ def measure(
     minimum_vram=256,
     on_status=None,
     warmups=0,
+    runtime_version=None,
+    gpu_uuid=None,
+    device_state=None,
 ):
     status = on_status or (lambda phase, **metrics: None)
     directory = Path(directory)
@@ -4344,10 +4864,18 @@ def measure(
     profile = candidate["profile"]
     if minimum_vram < 100 or not 0 <= warmups <= 5:
         raise ValueError("Invalid memory reserve or warmup count")
+    if repeats < 1 or generated < 1 or any(size < 1 for size in prompt_sizes):
+        raise ValueError("Prompt sizes, generated tokens and repeats must be positive")
     result = {
+        **candidate,
         "warmups": warmups,
         "minimum_vram": minimum_vram,
-        **candidate,
+        "repeats": repeats,
+        "generated": generated,
+        "prompt_sizes": list(prompt_sizes),
+        "runtime_version": runtime_version,
+        "gpu_uuid": gpu_uuid or (gpu or {}).get("uuid"),
+        "device_state": device_state,
         "role": role,
         "status": "failed",
         "quality": [],
@@ -4358,6 +4886,10 @@ def measure(
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     process = None
+    global _API_KEY
+    if "api-key" not in supported:
+        raise ValueError("Runtime does not support --api-key; server identity cannot be verified")
+    _API_KEY = secrets.token_urlsafe(32)
     monitor = Monitor(
         gpu,
         minimum_vram=minimum_vram,
@@ -4372,19 +4904,46 @@ def measure(
     try:
         if (
             gpu
-            and next(d for d in nvidia_devices() if d["uuid"] == gpu["uuid"])["memory.used"] > 900
+            and next(
+                (d for d in nvidia_devices() if d["uuid"] == gpu["uuid"]),
+                {"memory.used": 10**9},
+            )["memory.used"]
+            > 900
         ):
             raise RuntimeError("GPU already occupied, release existing work first")
         with monitor:
             try:
-                env = os.environ.copy()
+                keep_env = {
+                    "PATH",
+                    "SYSTEMROOT",
+                    "WINDIR",
+                    "TEMP",
+                    "TMP",
+                    "LOCALAPPDATA",
+                    "APPDATA",
+                    "USERPROFILE",
+                    "NUMBER_OF_PROCESSORS",
+                    "PROCESSOR_ARCHITECTURE",
+                    "PROCESSOR_IDENTIFIER",
+                    "PROCESSOR_LEVEL",
+                    "PROCESSOR_REVISION",
+                }
+                env = {
+                    key: value
+                    for key, value in os.environ.items()
+                    if key.upper() in keep_env
+                    or key.upper().startswith(("CUDA_", "NVIDIA_", "GGML_"))
+                }
                 env.pop("SSLKEYLOGFILE", None)
                 runtime_profile = dict(profile)
                 if gpu and str(profile.get("device", "")).startswith("CUDA"):
                     for field in ("device", "mmproj-device", "spec-draft-device", "device-draft"):
                         if field in runtime_profile:
                             runtime_profile[field] = "CUDA0"
-                args = args_for(exe, port, runtime_profile, supported)
+                args = args_for(exe, port, runtime_profile, supported) + [
+                    "--api-key",
+                    _API_KEY,
+                ]
                 # Restrict the backend to the selected physical NVIDIA UUID, not the current Vulkan order.
                 if gpu and str(profile.get("device", "")).startswith("CUDA"):
                     env["CUDA_VISIBLE_DEVICES"] = gpu["uuid"]
@@ -4408,9 +4967,18 @@ def measure(
                                 raise TimeoutError("model loading timeout")
                             try:
                                 if api(port, "/health", timeout=1).get("status") == "ok":
+                                    # /health may bypass auth; /v1/models proves this is our server.
+                                    models = api(port, "/v1/models", timeout=2)
+                                    ids = [row.get("id") for row in models.get("data", [])]
+                                    if "autotune" not in ids:
+                                        raise RuntimeError("Loopback server identity mismatch")
                                     break
                             except OSError:
                                 pass
+                            except RuntimeError as error:
+                                # llama.cpp returns HTTP 503 while the model is loading.
+                                if "HTTP 503" not in str(error):
+                                    raise
                             time.sleep(0.25)
                         result["load_s"] = time.perf_counter() - start
                         status("Model loaded", load=result["load_s"])
@@ -4440,7 +5008,12 @@ def measure(
                                     "None of the configured prompt sizes fit the context"
                                 )
                             status("Prefix cache test")
-                            result["cache"] = cache_probe(port, monitor)
+                            try:
+                                result["cache"] = cache_probe(port, monitor)
+                            except Exception as error:
+                                monitor.check()
+                                result["cache"] = []
+                                result["cache_error"] = str(error)
                             status("Task accuracy tests")
                             result["quality"] = quality(
                                 port,
@@ -4495,9 +5068,14 @@ def measure(
         RuntimeError,
         TimeoutError,
         KeyError,
+        IndexError,
+        TypeError,
+        AttributeError,
+        ArithmeticError,
         subprocess.SubprocessError,
     ) as error:
         result.update(status="failed", error=str(error))
+    _API_KEY = None
     result["telemetry"] = monitor.summary()
     log_path = directory / "server.log"
     if log_path.is_file():
@@ -4533,13 +5111,24 @@ def rank(results, model, state, reserve=384):
         tests = [x for x in r.get("quality", []) if task is None or x["task"].startswith(task)]
         return sum(x["correct"] is True for x in tests) / len(tests) if tests else 0
 
+    def workload_key(x):
+        return (x.get("prompt_tokens"), x.get("output_tokens"), x.get("cached", 0))
+
     def throughput(r, key):
-        return statistics.median(x[key] for x in r["speed"]) if r.get("speed") else 0
+        groups = {}
+        for x in r.get("speed", []):
+            groups.setdefault(workload_key(x), []).append(x[key])
+        if not groups:
+            return 0
+        return statistics.median(statistics.median(values) for values in groups.values())
+
+    def completeness(r):
+        return len({workload_key(x) for x in r.get("speed", [])})
 
     def comfortable(r):
         t = r["telemetry"]
         return (
-            (t["min_vram_free_MiB"] is None or t["min_vram_free_MiB"] >= reserve)
+            (t["min_vram_free_MiB"] is not None and t["min_vram_free_MiB"] >= reserve)
             and t["min_ram_GiB"] >= 4
             and t.get("page_growth_GiB", 0) <= 0.5
         )
@@ -4570,12 +5159,14 @@ def rank(results, model, state, reserve=384):
     else:
         scores = {
             "text": lambda r: (
+                completeness(r),
                 quality(r),
                 throughput(r, "decode_tok_s"),
                 throughput(r, "prefill_tok_s"),
             ),
-            "speed": lambda r: throughput(r, "decode_tok_s"),
+            "speed": lambda r: (completeness(r), throughput(r, "decode_tok_s")),
             "coding": lambda r: (
+                completeness(r),
                 quality(r, "coding"),
                 throughput(r, "prefill_tok_s"),
                 throughput(r, "decode_tok_s"),
@@ -4594,7 +5185,12 @@ def rank(results, model, state, reserve=384):
             ),
         }
         if any(any(x["task"] == "vision" for x in r.get("quality", [])) for r in pool):
-            scores["vision"] = lambda r: (quality(r, "vision"), throughput(r, "decode_tok_s"))
+            scores["vision"] = lambda r: (
+                any(x["task"] == "vision" for x in r.get("quality", [])),
+                quality(r, "vision"),
+                completeness(r),
+                throughput(r, "decode_tok_s"),
+            )
     recommendations = []
     for purpose, scorer in scores.items():
         best = max(pool, key=scorer)
@@ -4623,7 +5219,10 @@ def rank(results, model, state, reserve=384):
         [IO.File]::WriteAllText((Join-Path $folder $item.Key), $item.Value, [Text.UTF8Encoding]::new($false))
     }
     Invoke-Checked $python @('-I','-B','-X','utf8','-c','import sys, rich, psutil; sys.path.insert(0,sys.argv[1]); import llm_autotune_bot.cli, llm_autotune_bot.overview, llm_autotune_bot; assert llm_autotune_bot.__version__==sys.argv[2]',$app,$version)
-    Set-Content -LiteralPath $ready -Value $version -Encoding ascii
+    Set-Content -LiteralPath $ready -Value "$version`:$sourceStamp" -Encoding ascii
+    } finally {
+        if ($setupLock) { $setupLock.Dispose() }
+    }
 }
 if (!$flags.Count) {
     $bin = Get-Command llama-server.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -4632,7 +5231,11 @@ if (!$flags.Count) {
     if (!$default -and (Test-Path -LiteralPath '.\llama-server.exe' -PathType Leaf)) { $default = (Resolve-Path '.\llama-server.exe').Path }
     Write-Host 'LLM AUTOTUNE BOT  /  START' -ForegroundColor Green
     Write-Host '  Enter  Guided setup     D  Offline demo     Q  Exit'
-    $mode = Read-Host 'Choose'
+    while ($true) {
+        $mode = (Read-Host 'Choose').Trim().ToLowerInvariant()
+        if ($mode -in @('', 'd', 'q')) { break }
+        Write-Host 'Choose Enter, D or Q.' -ForegroundColor Yellow
+    }
     if ($mode -eq 'q') { return }
     if ($mode -eq 'd') { $flags = @('--demo') }
     else {
@@ -4646,7 +5249,14 @@ if (!$flags.Count) {
         }
     }
 }
-Invoke-Checked $python (@('-I','-B','-X','utf8','-c',"import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module('llm_autotune_bot',run_name='__main__',alter_sys=True)",$app) + $flags)
+$appArguments = @('-I','-B','-X','utf8','-c',"import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module('llm_autotune_bot',run_name='__main__',alter_sys=True)",$app) + $flags
+& $python @appArguments
+$appExitCode = $LASTEXITCODE
+if ($appExitCode -ne 0) {
+    if ($MyInvocation.MyCommand.Path) { exit $appExitCode }
+    $global:LASTEXITCODE = $appExitCode
+    throw "LLM Autotune Bot exited with code $appExitCode."
+}
 
 <#
 # PolyForm Noncommercial License 1.0.0

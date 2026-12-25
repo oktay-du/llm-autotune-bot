@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .profile_report import config_values, config_summary, explain, brief
 import random
+import statistics
 import time
 from rich.console import Group
 from rich.cells import cell_len
@@ -120,10 +121,23 @@ class BenchmarkDisplay:
         telemetry = result.get("telemetry", {})
         speed = result.get("speed", [])
         if speed:
+            def workload_median(key):
+                groups = {}
+                for point in speed:
+                    workload = (
+                        point.get("prompt_tokens"),
+                        point.get("output_tokens"),
+                        point.get("cached", 0),
+                    )
+                    groups.setdefault(workload, []).append(point[key])
+                return statistics.median(
+                    statistics.median(values) for values in groups.values()
+                )
+
             self.latest = {
                 **self.latest,
-                "decode": sum(x["decode_tok_s"] for x in speed) / len(speed),
-                "prefill": sum(x["prefill_tok_s"] for x in speed) / len(speed),
+                "decode": workload_median("decode_tok_s"),
+                "prefill": workload_median("prefill_tok_s"),
             }
         self.latest = {
             **self.latest,
@@ -138,7 +152,7 @@ class BenchmarkDisplay:
         self.last = (self.last + [(self.candidate, verdict)])[-3:]
         self.phase = verdict
         if not self.live:
-            self.console.print(f"{self.candidate}: {verdict}")
+            self.console.print(Text(f"{self.candidate}: {verdict}"))
 
     # Observed film-like glyph inventory, using Unicode substitutes for mirrored shapes.
     KANA = "ﾊﾋｼﾂｳｰﾅﾐﾓﾆｻﾜｵﾘﾎﾏｴｷﾑﾃｹﾒｶﾕﾗｾﾈｽﾀﾇ"

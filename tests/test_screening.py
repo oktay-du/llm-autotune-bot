@@ -26,6 +26,6 @@ class ScreeningTests(TestCase):
 
     def test_runtime_timing(self):
         data={"timings":dict(prompt_n=64,predicted_n=16,prompt_per_second=320,predicted_per_second=20,prompt_ms=200,predicted_ms=800)}
-        with patch.object(runtime,"encode",side_effect=[[22],[24],list(range(90))]),patch.object(runtime,"api",return_value=data):
+        with patch.object(runtime,"encode",side_effect=[[22],[24],list(range(90))]),patch.object(runtime,"api_stream",return_value=(data,0.25)):
             sample=runtime.text_probe(1010,64,16,1,Mock())[0]
-        self.assertEqual((sample["prefill_ms"],sample["decode_ms"]),(200,800))
+        self.assertEqual((sample["prefill_ms"],sample["decode_ms"],sample["ttft_s"]),(200,800,0.25))

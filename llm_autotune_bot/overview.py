@@ -44,6 +44,8 @@ def read_run(path):
         raise ValueError("Expected a results.json array.")
     result = {}
     for item in rows:
+        if not isinstance(item, dict):
+            raise ValueError("Each result row must be a JSON object.")
         k = item.get("fingerprint")
         if not k or k in result:
             raise ValueError("Each row needs a unique profile fingerprint.")
@@ -60,12 +62,33 @@ def compare_files(console, base, candidate):
             continue
         if x.get("warmups", 0) != y.get("warmups", 0):
             continue
+        for field in ("repeats", "generated", "prompt_sizes"):
+            if x.get(field) is not None and y.get(field) is not None and x.get(field) != y.get(field):
+                break
+        else:
+            pass
+        if any(
+            x.get(field) is not None and y.get(field) is not None and x.get(field) != y.get(field)
+            for field in ("repeats", "generated", "prompt_sizes")
+        ):
+            continue
         if x.get("profile") != y.get("profile") or x.get("role") != y.get("role"):
             continue
-        pairs = paired(x, y)
-        if pairs:
-            compare(console, str(x.get("label", "Profile")), pairs, False)
-            compared += 1
+        # Do not present hardware/runtime/quality changes as a pure profile gain.
+        for field in ("runtime_version", "gpu_uuid", "device_state"):
+            if x.get(field) is not None and y.get(field) is not None and x.get(field) != y.get(field):
+                break
+        else:
+            quality_x = [(q.get("task"), q.get("correct")) for q in x.get("quality", [])]
+            quality_y = [(q.get("task"), q.get("correct")) for q in y.get("quality", [])]
+            if quality_x and quality_y and quality_x != quality_y:
+                continue
+            pairs = paired(x, y)
+            if pairs:
+                compare(console, str(x.get("label", "Profile")), pairs, False)
+                compared += 1
+            continue
+        continue
     console.print(
         f"  Compared {compared} profiles. Unmatched or invalid: {len(old.keys() | new.keys()) - compared}."
     )
@@ -90,6 +113,11 @@ def paired(old, new):
             pairs.append((label, unit, a, b, direction))
 
     add("Model load", "s", old.get("load_s"), new.get("load_s"), -1)
+    ttft = []
+    for x in (old, new):
+        values = [point.get("ttft_s") for point in x.get("speed", [])]
+        ttft.append(median(values) if values and all(isinstance(v, (int, float)) for v in values) else None)
+    add("Time to first token", "s", ttft[0], ttft[1], -1)
     for field, name, unit in [
         ("peak_vram_MiB", "Peak VRAM", "MiB"),
         ("mean_W", "Mean power", "W"),

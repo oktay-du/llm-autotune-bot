@@ -12,19 +12,11 @@ LLM Autotune Bot is a local terminal application for GGUF users. It builds a sho
 
 ## Quick Start
 
-**One file. No administrator rights required.** Open PowerShell on Windows and choose either option.
-
-### Run directly from a URL
-
-Paste this line and press **Enter**. It runs the [current script](Start.ps1) from GitHub immediately. Review the script first and use this command only if you trust the repository.
-
-```powershell
-irm https://raw.githubusercontent.com/oktay-du/llm-autotune-bot/main/Start.ps1 | iex
-```
+**One file. No administrator rights required.** Download the fixed release file, verify it below if desired, and run it in PowerShell.
 
 ### Download a single file
 
-[**Download Start.ps1 · 1.0.1**](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.1/Start.ps1) and choose **Run with PowerShell**, or run `.\Start.ps1` in its folder. The script contains the complete Python app as readable source.
+[**Download Start.ps1 · 1.0.2**](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.2/Start.ps1) and choose **Run with PowerShell**, or run `.\Start.ps1` in its folder. The script contains the complete Python app as readable source.
 
 **First launch** — Press **Enter** for the suggested setup. The script checks Python 3.10+ and offers to install Python 3.12 with winget if needed. It installs Rich, psutil and their dependencies from PyPI into an isolated user environment. Later starts reuse it.
 
@@ -36,7 +28,7 @@ Live tuning requires GGUF weights, a compatible llama.cpp server and an NVIDIA G
 <summary>Start a fixed version with SHA-256 verification</summary>
 
 ```powershell
-$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.1/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq '56B9056663D82973C6470DE9ABE71AB1AC20690DC63827E8578A85A28035E5EF') { & $file } else { throw 'Launcher verification failed' }
+$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.2/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq 'D294383052E0268EDDA44F8C6F358086C25D45DC3E7616D65BB696272B8B2D10') { & $file } else { throw 'Launcher verification failed' }
 ```
 
 </details>
@@ -57,7 +49,7 @@ The same script forwards command-line options. You can import an INI, select a s
 
 **Screening** starts with the reference profile. It prioritizes requested contexts, mixed KV formats, small microbatches and supported speculative or expert-cache variants. A compatible draft or a known cache size is required for related trials. A runtime may list a flag yet reject a particular model combination. Use `--plan-only` to check the candidates. Model-specific results must be measured on each computer.
 
-**Measurements** keep warm-ups out of the text timing samples. They can still affect resource peaks. The default CLI run uses zero warm-ups and one measured repeat. The guided profile screen suggests one warm-up and three measured repeats. The live VRAM stop threshold defaults to 256 MiB, with 100 MiB as the lowest accepted setting. A completed run can still miss the more conservative recommendation threshold.
+**Measurements** keep warm-ups out of the text timing samples. Load time, prefill and decode are reported separately; time to first token is measured from the streaming completion response. They can still affect resource peaks. The default CLI run uses zero warm-ups and one measured repeat. The guided profile screen suggests one warm-up and three measured repeats. The live VRAM stop threshold defaults to 256 MiB, with 100 MiB as the lowest accepted setting. Recommendations use the configured VRAM reserve.
 
 
 ### Model selection
@@ -84,7 +76,7 @@ All five screens use fictional models and simulated measurements. The offline de
 
 ### Try the interface
 
-Install Python 3.10+ and run these commands from the extracted release folder. No model or GPU is needed for the demo. The main test target is Windows with an NVIDIA GPU and a CUDA-enabled llama.cpp build.
+Install Python 3.10+ and run these commands from a source checkout or source archive; the single-file release contains only Start.ps1. No model or GPU is needed for the demo. The main test target is Windows with an NVIDIA GPU and a CUDA-enabled llama.cpp build.
 
 ```powershell
 python -m venv .venv

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-autotune-bot"
-version = "1.0.1"
+version = "1.0.2"
 description = "Discover GGUF models, benchmark llama.cpp settings, and compare measured profiles locally."
 readme = "README.md"
 requires-python = ">=3.10"

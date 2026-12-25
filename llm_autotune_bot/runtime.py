@@ -8,12 +8,14 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import socket
 import statistics
 import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import build_opener, ProxyHandler, Request
 import psutil
 from .core import atomic_json, nvidia_devices, PATH_KEYS, VOLATILE
@@ -21,6 +23,14 @@ from .core import atomic_json, nvidia_devices, PATH_KEYS, VOLATILE
 GIB = 1024**3
 OPENER = build_opener(ProxyHandler({}))
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_API_KEY = None
+
+
+def _headers():
+    headers = {"Content-Type": "application/json", "Connection": "close"}
+    if _API_KEY:
+        headers["Authorization"] = "Bearer " + _API_KEY
+    return headers
 
 
 def api(port, path, body=None, timeout=100):
@@ -30,9 +40,7 @@ def api(port, path, body=None, timeout=100):
         if body is None
         else json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     )
-    request = Request(
-        url, data=payload, headers={"Content-Type": "application/json", "Connection": "close"}
-    )
+    request = Request(url, data=payload, headers=_headers())
     # Retry only state-independent helpers and deterministic chat quality requests.
     # Completion throughput is retried at the whole-profile level, preserving timing semantics.
     attempts = 3 if path in ("/tokenize", "/detokenize", "/v1/chat/completions") else 1
@@ -40,6 +48,9 @@ def api(port, path, body=None, timeout=100):
         try:
             with OPENER.open(request, timeout=timeout) as response:
                 return json.load(response)
+        except HTTPError as error:
+            detail = error.read(2000).decode("utf8", "replace").strip()
+            raise RuntimeError(f"{path} returned HTTP {error.code}: {detail}") from error
         except OSError as error:
             text = str(error).lower()
             transient = any(
@@ -57,6 +68,39 @@ def api(port, path, body=None, timeout=100):
                     f"{path} ({len(payload) if payload else 0} bytes): {error}"
                 ) from error
             time.sleep(0.15 * (attempt + 1))
+
+
+def api_stream(port, path, body, timeout=180):
+    """Return (final event, seconds to first content event) for llama.cpp SSE."""
+    payload = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    request = Request(
+        f"http://127.0.0.1:{port}{path}", data=payload, headers=_headers()
+    )
+    start = time.perf_counter()
+    first_token_s = None
+    final = None
+    try:
+        with OPENER.open(request, timeout=timeout) as response:
+            for raw_line in response:
+                line = raw_line.decode("utf8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                event = json.loads(data)
+                if first_token_s is None and event.get("content"):
+                    first_token_s = time.perf_counter() - start
+                if event.get("stop") or event.get("timings"):
+                    final = event
+    except HTTPError as error:
+        detail = error.read(2000).decode("utf8", "replace").strip()
+        raise RuntimeError(f"{path} returned HTTP {error.code}: {detail}") from error
+    if final is None or "timings" not in final:
+        raise RuntimeError("Streaming completion ended without final timings")
+    if first_token_s is None:
+        raise RuntimeError("Streaming completion produced no content event")
+    return final, first_token_s
 
 
 def battery():
@@ -201,11 +245,9 @@ class Monitor:
                     failure = "system RAM reserve reached"
                 elif values["page_growth_GiB"] > 0.5:
                     failure = "pagefile growth exceeded 512 MiB"
-                elif (
-                    self.gpu
-                    and values.get("vram_free_MiB") is not None
-                    and values["vram_free_MiB"] < self.minimum_vram
-                ):
+                elif self.gpu and values.get("vram_free_MiB") is None:
+                    failure = "VRAM telemetry unavailable"
+                elif self.gpu and values["vram_free_MiB"] < self.minimum_vram:
                     failure = "VRAM reserve reached"
                 elif (
                     values.get("temperature_C") is not None
@@ -221,7 +263,9 @@ class Monitor:
                     break
         except Exception as error:
             if not self.stop.is_set():
-                self.failure = str(error)
+                self.failure = str(error) or error.__class__.__name__
+                if self.child and self.child.poll() is None:
+                    self.child.terminate()
 
     def check(self):
         if self.failure:
@@ -236,7 +280,11 @@ class Monitor:
         if self.thread:
             self.thread.join(3)
         if self.proc:
-            self.proc.wait(timeout=5)
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=5)
 
     def summary(self):
         def measure(key, func):
@@ -273,9 +321,85 @@ def args_for(exe, port, profile, supported):
         "spec-draft-type-k": "cache-type-k-draft",
         "spec-draft-type-v": "cache-type-v-draft",
     }
+    normalized = {}
     for key, value in profile.items():
         if key in VOLATILE:
             continue
+        canonical = aliases.get(key, key)
+        if canonical in normalized and str(normalized[canonical]) != str(value):
+            raise ValueError("Conflicting duplicate profile option: " + canonical)
+        normalized[canonical] = value
+    value_options = {
+        "flash-attn",
+        "fit",
+        "lazy-mode",
+        "load-mode",
+        "spec-type",
+        "split-mode",
+    }
+    for key, value in normalized.items():
+        allowed_prefixes = (
+            "cache-",
+            "spec-",
+            "draft-",
+            "moe-",
+            "cpu-moe",
+            "n-cpu-moe",
+            "threads",
+            "gpu-layers",
+            "n-gpu-layers",
+            "fit",
+            "kv-",
+            "no-kv-",
+            "temp",
+            "top-",
+            "min-p",
+            "repeat-",
+            "presence-",
+            "frequency-",
+            "reasoning",
+        )
+        allowed = {
+            "model",
+            "mmproj",
+            "mmproj-device",
+            "mmproj-offload",
+            "no-mmproj-offload",
+            "lora",
+            "device",
+            "device-draft",
+            "model-draft",
+            "ctx-size",
+            "batch-size",
+            "ubatch-size",
+            "parallel",
+            "flash-attn",
+            "load-mode",
+            "lazy-mode",
+            "mmap",
+            "no-mmap",
+            "split-mode",
+            "tensor-split",
+            "main-gpu",
+            "override-tensor",
+            "embeddings",
+            "embedding",
+            "reranking",
+            "rerank",
+            "pooling",
+            "seed",
+            "jinja",
+            "chat-template-kwargs",
+            "grammar",
+            "json-schema",
+            "samplers",
+            "sampler-seq",
+            "ignore-eos",
+            "n-predict",
+            "predict",
+        }
+        if key not in allowed and not key.startswith(allowed_prefixes):
+            raise ValueError("Unsupported profile option: " + key)
         if key in {
             "alias",
             "host",
@@ -314,16 +438,25 @@ def args_for(exe, port, profile, supported):
             or "\r" in str(value)
         ):
             raise ValueError("Invalid argument in local profile")
-        flag = key if key in supported else aliases.get(key, key)
+        flag = key
         if key in PATH_KEYS and not Path(value).is_file():
-            raise FileNotFoundError(value)
-        if str(value).lower() == "false":
+            raise FileNotFoundError("Profile file not found: " + str(value))
+        text = str(value).lower()
+        if text in ("true", "false") and key not in value_options:
+            if key == "mmap" and text == "false":
+                flag = "no-mmap"
+            elif key == "no-mmap" and text == "false":
+                flag = "mmap"
+            elif text == "false":
+                continue
+            if flag not in supported:
+                raise ValueError("Runtime does not support --" + flag)
+            args.append("--" + flag)
             continue
         if flag not in supported:
             raise ValueError("Runtime does not support --" + key)
         args.append("--" + flag)
-        if str(value).lower() != "true":
-            args.append(str(value))
+        args.append(str(value))
     return args
 
 
@@ -363,7 +496,11 @@ def quality(port, vision_image=None, vision_prompt=None, vision_expected=None):
         ),
     ]
     for purpose, prompt, answer in cases:
-        output, _ = chat(port, prompt)
+        try:
+            output, _ = chat(port, prompt)
+        except Exception as error:
+            tests.append(dict(task=purpose, correct=None, answer="", error=str(error)))
+            continue
         if purpose.startswith("coding"):
             try:
                 cleaned = re.sub(r"^```(?:python)?\s*|\s*```$", "", output.strip(), flags=re.I)
@@ -386,14 +523,17 @@ def quality(port, vision_image=None, vision_prompt=None, vision_expected=None):
                 "url": f"data:{mime};base64," + base64.b64encode(image.read_bytes()).decode()
             },
         }
-        output, _ = chat(port, vision_prompt, attachment, limit=128)
-        tests.append(
-            dict(
-                task="vision",
-                correct=all(w.casefold() in output.casefold() for w in vision_expected),
-                answer=output[:250],
+        try:
+            output, _ = chat(port, vision_prompt, attachment, limit=128)
+            tests.append(
+                dict(
+                    task="vision",
+                    correct=all(w.casefold() in output.casefold() for w in vision_expected),
+                    answer=output[:250],
+                )
             )
-        )
+        except Exception as error:
+            tests.append(dict(task="vision", correct=None, answer="", error=str(error)))
     return tests
 
 
@@ -404,6 +544,8 @@ def encode(port, text):
 
 
 def text_probe(port, size, generated, repeats, monitor):
+    if size < 1 or generated < 1 or repeats < 1:
+        raise ValueError("Prompt size, generated tokens and repeats must be positive")
     # Fixed length controlled corpus; generated token count is explicit and verified.
     raw = "".join(
         f"Line {i}: station {i % 47}, connecting trains {i % 7}, dwell time {1 + i % 4} minutes.\n"
@@ -418,7 +560,7 @@ def text_probe(port, size, generated, repeats, monitor):
     results = []
     for i in range(repeats):
         start = time.perf_counter()
-        data = api(
+        data, ttft_s = api_stream(
             port,
             "/completion",
             dict(
@@ -429,6 +571,7 @@ def text_probe(port, size, generated, repeats, monitor):
                 seed=42,
                 ignore_eos=True,
                 cache_prompt=False,
+                stream=True,
             ),
             timeout=180,
         )
@@ -439,6 +582,9 @@ def text_probe(port, size, generated, repeats, monitor):
         tg = int(timing["predicted_n"])
         cached = int(timing.get("cache_n", 0))
         rate = float(timing["predicted_per_second"])
+        prefill_rate = float(timing["prompt_per_second"])
+        if not (rate > 0 and prefill_rate > 0) or rate == float("inf") or prefill_rate == float("inf"):
+            raise RuntimeError("Invalid timing values returned by runtime")
         if pp != size or tg != generated or cached or data.get("truncated"):
             raise RuntimeError(f"Unmatched token workload: {pp}/{tg}/{cached}")
         results.append(
@@ -447,9 +593,10 @@ def text_probe(port, size, generated, repeats, monitor):
                 output_tokens=tg,
                 prefill_ms=timing.get("prompt_ms"),
                 decode_ms=timing.get("predicted_ms"),
-                prefill_tok_s=float(timing["prompt_per_second"]),
+                prefill_tok_s=prefill_rate,
                 decode_tok_s=rate,
                 seconds_per_token=1 / rate,
+                ttft_s=ttft_s,
                 seconds=elapsed,
                 cached=cached,
                 draft=timing.get("draft_n", 0),
@@ -596,10 +743,29 @@ def specialist(port, role, monitor, audio=None):
     results = []
     for _ in range(3):
         start = time.perf_counter()
+        try:
+            results.append(_specialist_once(port, role, monitor, audio, lines, start))
+        except Exception as error:
+            monitor.check()
+            results.append(
+                dict(seconds=time.perf_counter() - start, correct=False, answer="", error=str(error))
+            )
+    return results
+
+
+def _specialist_once(port, role, monitor, audio, lines, start):
         if role == "embedding":
             d = api(port, "/v1/embeddings", dict(model="autotune", input=lines))
-            correct = len(d["data"]) == 4 and all(
-                len(r["embedding"]) == len(d["data"][0]["embedding"]) for r in d["data"]
+            embeddings = [r["embedding"] for r in d["data"]]
+            correct = (
+                len(embeddings) == 4
+                and bool(embeddings[0])
+                and all(len(vector) == len(embeddings[0]) for vector in embeddings)
+                and all(
+                    isinstance(value, (int, float)) and value == value and abs(value) != float("inf")
+                    for vector in embeddings
+                    for value in vector
+                )
             )
         elif role == "rerank":
             d = api(
@@ -607,7 +773,8 @@ def specialist(port, role, monitor, audio=None):
                 "/v1/rerank",
                 dict(model="autotune", query="When does the station open?", documents=lines),
             )
-            correct = d["results"][0]["index"] == 0
+            indices = [r["index"] for r in d["results"]]
+            correct = indices[:1] == [0] and sorted(indices) == [0, 1, 2, 3]
         elif role == "asr":
             if not audio:
                 raise ValueError("ASR requires a WAV fixture")
@@ -625,18 +792,15 @@ def specialist(port, role, monitor, audio=None):
         else:
             raise ValueError(role)
         monitor.check()
-        results.append(
-            dict(
-                seconds=time.perf_counter() - start,
-                correct=correct,
-                answer=answer[:250]
-                if role == "asr"
-                else str([x.get("index") for x in d["results"]])
-                if role == "rerank"
-                else str([len(x["embedding"]) for x in d["data"]]),
-            )
+        return dict(
+            seconds=time.perf_counter() - start,
+            correct=correct,
+            answer=answer[:250]
+            if role == "asr"
+            else str([x.get("index") for x in d["results"]])
+            if role == "rerank"
+            else str([len(x["embedding"]) for x in d["data"]]),
         )
-    return results
 
 
 def measure(
@@ -657,6 +821,9 @@ def measure(
     minimum_vram=256,
     on_status=None,
     warmups=0,
+    runtime_version=None,
+    gpu_uuid=None,
+    device_state=None,
 ):
     status = on_status or (lambda phase, **metrics: None)
     directory = Path(directory)
@@ -664,10 +831,18 @@ def measure(
     profile = candidate["profile"]
     if minimum_vram < 100 or not 0 <= warmups <= 5:
         raise ValueError("Invalid memory reserve or warmup count")
+    if repeats < 1 or generated < 1 or any(size < 1 for size in prompt_sizes):
+        raise ValueError("Prompt sizes, generated tokens and repeats must be positive")
     result = {
+        **candidate,
         "warmups": warmups,
         "minimum_vram": minimum_vram,
-        **candidate,
+        "repeats": repeats,
+        "generated": generated,
+        "prompt_sizes": list(prompt_sizes),
+        "runtime_version": runtime_version,
+        "gpu_uuid": gpu_uuid or (gpu or {}).get("uuid"),
+        "device_state": device_state,
         "role": role,
         "status": "failed",
         "quality": [],
@@ -678,6 +853,10 @@ def measure(
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     process = None
+    global _API_KEY
+    if "api-key" not in supported:
+        raise ValueError("Runtime does not support --api-key; server identity cannot be verified")
+    _API_KEY = secrets.token_urlsafe(32)
     monitor = Monitor(
         gpu,
         minimum_vram=minimum_vram,
@@ -692,19 +871,46 @@ def measure(
     try:
         if (
             gpu
-            and next(d for d in nvidia_devices() if d["uuid"] == gpu["uuid"])["memory.used"] > 900
+            and next(
+                (d for d in nvidia_devices() if d["uuid"] == gpu["uuid"]),
+                {"memory.used": 10**9},
+            )["memory.used"]
+            > 900
         ):
             raise RuntimeError("GPU already occupied, release existing work first")
         with monitor:
             try:
-                env = os.environ.copy()
+                keep_env = {
+                    "PATH",
+                    "SYSTEMROOT",
+                    "WINDIR",
+                    "TEMP",
+                    "TMP",
+                    "LOCALAPPDATA",
+                    "APPDATA",
+                    "USERPROFILE",
+                    "NUMBER_OF_PROCESSORS",
+                    "PROCESSOR_ARCHITECTURE",
+                    "PROCESSOR_IDENTIFIER",
+                    "PROCESSOR_LEVEL",
+                    "PROCESSOR_REVISION",
+                }
+                env = {
+                    key: value
+                    for key, value in os.environ.items()
+                    if key.upper() in keep_env
+                    or key.upper().startswith(("CUDA_", "NVIDIA_", "GGML_"))
+                }
                 env.pop("SSLKEYLOGFILE", None)
                 runtime_profile = dict(profile)
                 if gpu and str(profile.get("device", "")).startswith("CUDA"):
                     for field in ("device", "mmproj-device", "spec-draft-device", "device-draft"):
                         if field in runtime_profile:
                             runtime_profile[field] = "CUDA0"
-                args = args_for(exe, port, runtime_profile, supported)
+                args = args_for(exe, port, runtime_profile, supported) + [
+                    "--api-key",
+                    _API_KEY,
+                ]
                 # Restrict the backend to the selected physical NVIDIA UUID, not the current Vulkan order.
                 if gpu and str(profile.get("device", "")).startswith("CUDA"):
                     env["CUDA_VISIBLE_DEVICES"] = gpu["uuid"]
@@ -728,9 +934,18 @@ def measure(
                                 raise TimeoutError("model loading timeout")
                             try:
                                 if api(port, "/health", timeout=1).get("status") == "ok":
+                                    # /health may bypass auth; /v1/models proves this is our server.
+                                    models = api(port, "/v1/models", timeout=2)
+                                    ids = [row.get("id") for row in models.get("data", [])]
+                                    if "autotune" not in ids:
+                                        raise RuntimeError("Loopback server identity mismatch")
                                     break
                             except OSError:
                                 pass
+                            except RuntimeError as error:
+                                # llama.cpp returns HTTP 503 while the model is loading.
+                                if "HTTP 503" not in str(error):
+                                    raise
                             time.sleep(0.25)
                         result["load_s"] = time.perf_counter() - start
                         status("Model loaded", load=result["load_s"])
@@ -760,7 +975,12 @@ def measure(
                                     "None of the configured prompt sizes fit the context"
                                 )
                             status("Prefix cache test")
-                            result["cache"] = cache_probe(port, monitor)
+                            try:
+                                result["cache"] = cache_probe(port, monitor)
+                            except Exception as error:
+                                monitor.check()
+                                result["cache"] = []
+                                result["cache_error"] = str(error)
                             status("Task accuracy tests")
                             result["quality"] = quality(
                                 port,
@@ -815,9 +1035,14 @@ def measure(
         RuntimeError,
         TimeoutError,
         KeyError,
+        IndexError,
+        TypeError,
+        AttributeError,
+        ArithmeticError,
         subprocess.SubprocessError,
     ) as error:
         result.update(status="failed", error=str(error))
+    _API_KEY = None
     result["telemetry"] = monitor.summary()
     log_path = directory / "server.log"
     if log_path.is_file():
@@ -853,13 +1078,24 @@ def rank(results, model, state, reserve=384):
         tests = [x for x in r.get("quality", []) if task is None or x["task"].startswith(task)]
         return sum(x["correct"] is True for x in tests) / len(tests) if tests else 0
 
+    def workload_key(x):
+        return (x.get("prompt_tokens"), x.get("output_tokens"), x.get("cached", 0))
+
     def throughput(r, key):
-        return statistics.median(x[key] for x in r["speed"]) if r.get("speed") else 0
+        groups = {}
+        for x in r.get("speed", []):
+            groups.setdefault(workload_key(x), []).append(x[key])
+        if not groups:
+            return 0
+        return statistics.median(statistics.median(values) for values in groups.values())
+
+    def completeness(r):
+        return len({workload_key(x) for x in r.get("speed", [])})
 
     def comfortable(r):
         t = r["telemetry"]
         return (
-            (t["min_vram_free_MiB"] is None or t["min_vram_free_MiB"] >= reserve)
+            (t["min_vram_free_MiB"] is not None and t["min_vram_free_MiB"] >= reserve)
             and t["min_ram_GiB"] >= 4
             and t.get("page_growth_GiB", 0) <= 0.5
         )
@@ -890,12 +1126,14 @@ def rank(results, model, state, reserve=384):
     else:
         scores = {
             "text": lambda r: (
+                completeness(r),
                 quality(r),
                 throughput(r, "decode_tok_s"),
                 throughput(r, "prefill_tok_s"),
             ),
-            "speed": lambda r: throughput(r, "decode_tok_s"),
+            "speed": lambda r: (completeness(r), throughput(r, "decode_tok_s")),
             "coding": lambda r: (
+                completeness(r),
                 quality(r, "coding"),
                 throughput(r, "prefill_tok_s"),
                 throughput(r, "decode_tok_s"),
@@ -914,7 +1152,12 @@ def rank(results, model, state, reserve=384):
             ),
         }
         if any(any(x["task"] == "vision" for x in r.get("quality", [])) for r in pool):
-            scores["vision"] = lambda r: (quality(r, "vision"), throughput(r, "decode_tok_s"))
+            scores["vision"] = lambda r: (
+                any(x["task"] == "vision" for x in r.get("quality", [])),
+                quality(r, "vision"),
+                completeness(r),
+                throughput(r, "decode_tok_s"),
+            )
     recommendations = []
     for purpose, scorer in scores.items():
         best = max(pool, key=scorer)

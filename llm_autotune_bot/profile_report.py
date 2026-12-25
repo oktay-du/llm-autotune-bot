@@ -536,7 +536,7 @@ def assessment(row):
     ram = [r["min_ram_GiB"] for r in resources if r.get("min_ram_GiB") is not None]
     pages = [r["page_growth_GiB"] for r in resources if r.get("page_growth_GiB") is not None]
     safe = bool(
-        reserves and ram and pages and min(reserves) >= 384 and min(ram) >= 4 and max(pages) <= 0.5
+        reserves and ram and pages and min(reserves) >= 256 and min(ram) >= 4 and max(pages) <= 0.5
     )
     categories["low-memory"] = {
         "status": "pass" if safe else "partial" if reserves else "untested",
@@ -551,7 +551,8 @@ def collect(catalog, directories):
     grouped = {}
 
     def add(model, state, profile, protocol, metrics, label, device=None, runtime=None):
-        key = (model, state, fingerprint(profile))
+        device_key = (device or {}).get("uuid") or (device or {}).get("id") or profile.get("device", "unknown")
+        key = (model, state, fingerprint(profile), device_key, runtime or "archive")
         row = grouped.setdefault(
             key,
             {
@@ -574,7 +575,7 @@ def collect(catalog, directories):
         if item not in row["evidence"]:
             row["evidence"].append(item)
 
-    for r in catalog.get("models", []):
+    for r in catalog.get("models", []) if isinstance(catalog, dict) else []:
         for state in ("baseline", "candidate"):
             metrics = r.get(state)
             if metrics and metrics.get("completed", True):
@@ -608,10 +609,11 @@ def collect(catalog, directories):
                             "live screening",
                             r,
                             r["label"],
-                            next(iter(plan.get("settings", {}).get("gpu_selection") or []), None),
-                            hardware.get("runtime_version"),
+                            next(iter(plan.get("settings", {}).get("gpu_selection") or []), None)
+                            or ({"uuid": r["gpu_uuid"]} if r.get("gpu_uuid") else None),
+                            r.get("runtime_version") or hardware.get("runtime_version"),
                         )
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 continue
     rows = list(grouped.values())
     for row in rows:
@@ -663,7 +665,7 @@ def rank_key(row, purpose=None):
     if purpose == "long-text":
         return (grade, safe, long, accuracy, passed, speed)
     if purpose == "fast-response":
-        return (grade, safe, preferred["protocol"] == "matched A/B archive", speed, accuracy)
+        return (grade, safe, speed, accuracy)
     if purpose == "low-memory":
         return (grade, safe, ratings["low-memory"].get("min_vram_free_MiB") or 0, passed, accuracy)
     return (
@@ -672,7 +674,6 @@ def rank_key(row, purpose=None):
         passed,
         accuracy,
         -partial,
-        preferred["protocol"] == "matched A/B archive",
         long,
         speed,
     )
@@ -720,8 +721,8 @@ def model_table(rows, state):
     for label in (
         "Model",
         "Profiles",
-        "Passed task probes",
-        "Partial / limitations",
+        "Passed in any profile",
+        "Partial / limitations in any profile",
         "Long coding",
     ):
         table.add_column(label, overflow="fold")
@@ -733,10 +734,10 @@ def model_table(rows, state):
             c for r in group for c in CATEGORIES if r["use_cases"][c]["status"] == "partial"
         } - passed
         table.add_row(
-            model,
+            Text(str(model)),
             str(len(group)),
-            ", ".join(c for c in CATEGORIES if c in passed) or "—",
-            ", ".join(c for c in CATEGORIES if c in partial) or "—",
+            Text(", ".join(c for c in CATEGORIES if c in passed) or "—"),
+            Text(", ".join(c for c in CATEGORIES if c in partial) or "—"),
             next(
                 (
                     status
@@ -779,13 +780,13 @@ def top_table(rows, model, state, purpose=None):
         build = re.search(r"build\s+(\d+)", e.get("runtime", ""))
         runtime = "b" + build.group(1) if build else "archive"
         table.add_row(
-            f"{i}. {label}\n{r['id']} · {r['profile'].get('device', '?')}\n{runtime}",
+            Text(f"{i}. {label}\n{r['id']} · {r['profile'].get('device', '?')}\n{runtime}"),
             f"{speed:.2f}" if speed is not None else "—",
             f"{r['profile'].get('ctx-size', '—')} / {v}",
             f"{reserve} MiB" if reserve is not None else "—",
-            categories_text(r),
-            categories_text(r, ("partial", "fail")),
-            r["use_cases"]["long-coding"]["status"] + (" · " + m["note"] if m.get("note") else ""),
+            Text(categories_text(r)),
+            Text(categories_text(r, ("partial", "fail"))),
+            Text(r["use_cases"]["long-coding"]["status"] + (" · " + m["note"] if m.get("note") else "")),
         )
     profiles = [
         r["profile"]
@@ -810,7 +811,7 @@ def export_report(path, rows):
         "# Profile defaults. Requests may override settings. KV q4/q8/f16: about 4/8/16 bits per value."
     ]
     lines.extend(
-        "# " + k + " = " + explain(k)
+        "# " + k + " = " + re.sub(r"[\r\n]+", " ", explain(k))
         for k in config_values({k: v for r in rows for k, v in r["profile"].items()})
     )
     groups = model_groups(rows)
@@ -825,14 +826,19 @@ def export_report(path, rows):
             lines.extend(
                 [
                     "",
-                    f"# Model: {model} | State: {state} | Top 3 rank: {ranks.get(row['id'], '—')}",
+                    "# Model: "
+                    + re.sub(r"[\r\n]+", " ", str(model))
+                    + f" | State: {state} | Top 3 rank: {ranks.get(row['id'], '—')}",
                     f"# Suitable (passed probes): {categories_text(row)}",
                     f"# Partial or failed: {categories_text(row, ('partial', 'fail'))}",
                     f"# profile-json={json.dumps(metadata, ensure_ascii=False, separators=(',', ':'), allow_nan=False)}",
                     f"[{section}]",
                 ]
             )
-            lines.append("# Profile: " + " | ".join(config_summary(row["profile"])))
+            lines.append(
+                "# Profile: "
+                + re.sub(r"[\r\n]+", " ", " | ".join(config_summary(row["profile"])))
+            )
             for e in row["evidence"]:
                 m = e["metrics"]
                 resource = m["resources"]
@@ -840,7 +846,7 @@ def export_report(path, rows):
                 needle = m["needle"]
                 lng = m.get("long_coding", {})
                 if m.get("note"):
-                    lines.append("# Note: " + m["note"])
+                    lines.append("# Note: " + re.sub(r"[\r\n]+", " ", str(m["note"])))
                 for issue in m.get("answer_errors", []):
                     lines.append("# Antwortfehler: " + json.dumps(issue, ensure_ascii=False))
                 resolved = m.get("resolved") or {}
@@ -851,8 +857,17 @@ def export_report(path, rows):
                 lines.append(
                     f"# Benchmark [{e['protocol']} / {e['runtime'].splitlines()[0]}]: decode={m.get('decode_tok_s')} tok/s | prefill={m.get('prefill_tok_s')} tok/s | load={m.get('load_s')} s | quality={quality.get('correct', 0)}/{quality.get('total', 0)} | VRAM={resource.get('peak_vram_MiB')} MiB | needle={needle.get('tokens', 0)} tokens, correct={needle.get('correct')} | long coding={lng.get('correct', 0)}/{lng.get('total', 0)} @ {lng.get('tokens', 0)} tokens"
                 )
-            lines.extend(f"{k} = {v}" for k, v in row["profile"].items() if k not in VOLATILE)
+            for key, value in row["profile"].items():
+                if key in VOLATILE:
+                    continue
+                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", str(key)):
+                    raise ValueError("Invalid profile option: " + str(key))
+                if "\n" in str(value) or "\r" in str(value):
+                    raise ValueError("Profile values must not contain line breaks: " + str(key))
+                lines.append(f"{key} = {value}")
     temporary = path.with_suffix(".ini.tmp")
     temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if path.exists():
+        os.replace(path, path.with_suffix(".ini.bak"))
     os.replace(temporary, path)
     return path

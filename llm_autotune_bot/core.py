@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import configparser
+import csv
+import io
 import hashlib
 import json
 import os
@@ -58,7 +60,12 @@ def command(exe, args):
         timeout=30,
         cwd=Path(exe).resolve().parent,
     )
-    return result.stdout + "\n" + result.stderr
+    output = result.stdout + "\n" + result.stderr
+    if result.returncode:
+        raise RuntimeError(
+            f"Runtime command failed ({result.returncode}): " + output.strip()[-500:]
+        )
+    return output
 
 
 def options(exe):
@@ -185,10 +192,15 @@ def nvidia_devices():
     except (OSError, subprocess.SubprocessError):
         return []
     result = []
-    for line in out.strip().splitlines():
-        item = dict(zip(fields, [x.strip() for x in line.split(",")]))
-        for k in ("index", "memory.total", "memory.free", "memory.used"):
-            item[k] = int(item[k])
+    for row in csv.reader(io.StringIO(out.strip())):
+        if len(row) != len(fields):
+            continue
+        item = dict(zip(fields, [x.strip() for x in row]))
+        try:
+            for k in ("index", "memory.total", "memory.free", "memory.used"):
+                item[k] = int(float(item[k]))
+        except ValueError:
+            continue
         result.append(item)
     return result
 
@@ -393,6 +405,8 @@ def discover(roots, progress=None):
                     if unique in visited:
                         continue
                     visited.add(unique)
+                    if not path.is_file():
+                        continue
                     split = re.search(r"-(\d{5})-of-(\d{5})\.gguf$", name, re.I)
                     if split and int(split.group(1)) != 1:
                         continue
@@ -400,16 +414,26 @@ def discover(roots, progress=None):
                     role = classify(path, meta)
                     size = path.stat().st_size
                     if split:
-                        pattern = name[: split.start()] + "-*-of-" + split.group(2) + ".gguf"
-                        pieces = list(path.parent.glob(pattern))
+                        total = int(split.group(2))
+                        pieces = []
+                        for index in range(1, total + 1):
+                            piece = path.parent / (
+                                name[: split.start()]
+                                + f"-{index:05d}-of-{split.group(2)}.gguf"
+                            )
+                            if piece.is_file():
+                                pieces.append(piece)
                         size = sum(p.stat().st_size for p in pieces)
-                        if len(pieces) != int(split.group(2)):
+                        if len(pieces) != total:
                             role = "incomplete"
                     arch = meta.get("general.architecture", "unknown")
+                    if not isinstance(arch, str) or not arch:
+                        arch = "unknown"
                     prefix = arch + "."
+                    display_name = meta.get("general.name")
                     row = dict(
                         path=str(path),
-                        name=meta.get("general.name") or path.stem,
+                        name=display_name if isinstance(display_name, str) and display_name else path.stem,
                         filename=name,
                         role=role,
                         architecture=arch,
@@ -424,7 +448,7 @@ def discover(roots, progress=None):
                     found.append(row)
                     if progress:
                         progress(len(found), name)
-                except (OSError, ValueError, struct.error) as error:
+                except (OSError, ValueError, TypeError, struct.error) as error:
                     found.append(
                         dict(
                             path=str(path),
@@ -435,16 +459,22 @@ def discover(roots, progress=None):
                             size_bytes=0,
                         )
                     )
-    return sorted(found, key=lambda row: (row["role"], row["name"].lower()))
+    return sorted(found, key=lambda row: (row["role"], str(row["name"]).lower()))
 
 
 def seed_profile(model, supported, device, context=8192):
     if model["role"] not in ("text", "embedding", "rerank", "asr"):
         raise ValueError("GGUF is not an executable base-model candidate")
+    try:
+        model_context = int(model.get("context") or context)
+    except (TypeError, ValueError):
+        model_context = context
+    if model_context < 1:
+        raise ValueError("Model context must be positive")
     result = {
         "model": model["path"],
         "device": device,
-        "ctx-size": str(min(int(model.get("context") or context), context)),
+        "ctx-size": str(min(model_context, context)),
         "n-gpu-layers": "99",
         "threads": "6",
         "threads-batch": "6",
@@ -455,7 +485,8 @@ def seed_profile(model, supported, device, context=8192):
         "cache-type-k": "q8_0",
         "cache-type-v": "q8_0",
     }
-    if model.get("experts") and "cpu-moe" in supported:
+    experts = model.get("experts")
+    if isinstance(experts, (int, float)) and experts > 0 and "cpu-moe" in supported:
         result["cpu-moe"] = "true"
         if "moe-cache-fit" in supported:
             result["moe-cache-fit"] = "true"
@@ -525,9 +556,33 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
         "device",
         "spec-draft-device",
         "mmproj-device",
+        "model-url",
+        "model-repo",
+        "model-url-draft",
+        "hf-repo",
+        "hf-file",
+        "api-key",
+        "api-key-file",
+        "path",
+        "rpc",
+        "models-dir",
+        "models-preset",
+        "tools",
+        "webui",
+        "webui-config-file",
+        "log-file",
+        "ssl-key-file",
+        "ssl-cert-file",
+        "system-prompt-file",
+        "jinja-file",
+        "chat-template-file",
     }
     for key, values in variations:
-        if key in protected or key not in supported:
+        if (
+            key in protected
+            or key.startswith(("hf-", "rpc-", "api-key", "ssl-", "webui-"))
+            or key not in supported
+        ):
             raise ValueError("Unsupported or protected variation --" + key)
         for value in values:
             replace(f"custom {key}={value}", **{key: value})
@@ -562,7 +617,7 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
                     ),
                 }
             )
-            if "spec-draft-device" in supported:
+            if "spec-draft-device" in supported and base.get("device"):
                 row["spec-draft-device"] = base["device"]
             if "n-gpu-layers-draft" in supported:
                 row["n-gpu-layers-draft"] = "99"
@@ -596,10 +651,23 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
                 add("MoE cache " + str(amount) + " MiB", row)
         for share in ("0", "0.1", "0.25"):
             replace("MoE CPU miss share " + share, **{"moe-cache-cpu-share": share})
+    try:
+        batch_size = int(base.get("batch-size", "2048"))
+    except ValueError:
+        batch_size = 2048
     for size in (256, 1024):
-        replace("microbatch " + str(size), **{"ubatch-size": size})
+        if size <= batch_size:
+            replace("microbatch " + str(size), **{"ubatch-size": size})
     for size in (512, 2048):
-        replace("batch " + str(size), **{"batch-size": size})
+        row = dict(base)
+        row["batch-size"] = str(size)
+        try:
+            if int(row.get("ubatch-size", "0")) > size:
+                row["ubatch-size"] = str(size)
+        except ValueError:
+            pass
+        if "batch-size" in supported:
+            add("batch " + str(size), row)
     for ctx in contexts:
         if not model.get("context") or ctx <= int(model["context"]):
             replace("context " + str(ctx), **{"ctx-size": ctx})
@@ -612,9 +680,17 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
     if "fit" in supported:
         replace("automatic layer fit", fit="on")
     if "no-mmap" in supported:
-        replace("no mmap", **{"no-mmap": "true"})
+        row = dict(base)
+        row.pop("mmap", None)
+        row.pop("load-mode", None)
+        row["no-mmap"] = "true"
+        add("no mmap", row)
     if "load-mode" in supported:
-        replace("mapped weights", **{"load-mode": "mmap"})
+        row = dict(base)
+        row.pop("mmap", None)
+        row.pop("no-mmap", None)
+        row["load-mode"] = "mmap"
+        add("mapped weights", row)
     if "no-kv-offload" in supported:
         replace("CPU KV cache", **{"no-kv-offload": "true"})
     if "cache-reuse" in supported:
@@ -656,19 +732,50 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
     if "spec-draft-n-ubatch" in supported and base.get("spec-type", "").startswith("draft-"):
         for ub in (64, 128, 256):
             replace("draft microbatch " + str(ub), **{"spec-draft-n-ubatch": ub})
-    return variants if limit is None else variants[:limit]
+    if limit is None or len(variants) <= limit:
+        return variants
+    # Keep a small budget representative instead of spending it on one dimension.
+    def group(row):
+        label = row["label"].lower()
+        for name in ("custom", "draft", "kv", "moe", "microbatch", "batch", "context", "threads", "flash", "prompt", "fit", "load", "mapped", "no mmap", "cpu kv", "cache", "lazy", "separate", "unified", "lookup", "automatic", "no speculation"):
+            if label.startswith(name):
+                return name
+        return label.split()[0] if label else "other"
+
+    selected = variants[:1]
+    counts = {group(variants[0]): 1}
+    remaining = variants[1:]
+    while remaining and len(selected) < limit:
+        progressed = False
+        for row in list(remaining):
+            if len(selected) >= limit:
+                break
+            key = group(row)
+            if counts.get(key, 0) < 2:
+                selected.append(row)
+                counts[key] = counts.get(key, 0) + 1
+                remaining.remove(row)
+                progressed = True
+        if not progressed:
+            selected.extend(remaining[: limit - len(selected)])
+            break
+    return selected
 
 
 def profile_text(name, profile, description):
-    safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-")
-    comment = "; " + description.replace("\n", " ")
-    return (
-        "\n".join(
-            [comment, "[" + safe + "]"]
-            + [f"{k} = {v}" for k, v in profile.items() if k not in VOLATILE]
-        )
-        + "\n"
-    )
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(name)).strip("-") or "profile"
+    comment = "; " + re.sub(r"[\r\n]+", " ", str(description))
+    lines = [comment, "[" + safe + "]"]
+    for key, value in profile.items():
+        if key in VOLATILE:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", str(key)):
+            raise ValueError("Invalid profile option: " + str(key))
+        text = str(value)
+        if "\n" in text or "\r" in text:
+            raise ValueError("Profile values must not contain line breaks: " + str(key))
+        lines.append(f"{key} = {text}")
+    return "\n".join(lines) + "\n"
 
 
 def export_profiles(path, entries):
@@ -682,12 +789,17 @@ def export_profiles(path, entries):
         sections.append(content)
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", label).strip("-")
         (directory / (safe + ".ini")).write_text(content, "utf8")
-    (directory / "all-profiles.ini").write_text("\n".join(sections), "utf8")
+    target = directory / "all-profiles.ini"
+    if target.exists():
+        target.replace(directory / "all-profiles.ini.bak")
+    target.write_text("\n".join(sections), "utf8")
     atomic_json(directory / "profiles.json", entries)
 
 def screening_profiles(candidates, supported, model, contexts):
     """Offer small changes first, retaining the original as the reference."""
-    base = candidates[0]["profile"]
+    if not candidates:
+        return []
+    base = dict(candidates[0]["profile"])
     rows = []
     seen = set()
 
@@ -701,7 +813,7 @@ def screening_profiles(candidates, supported, model, contexts):
         if all(key in supported for key in settings):
             add(label, {**base, **{k: str(v) for k, v in settings.items()}})
 
-    add(candidates[0]["label"], base)
+    add(candidates[0]["label"], dict(base))
     for context in contexts:
         if context > 0 and (not model.get("context") or context <= int(model["context"])):
             vary(f"Context {context}", **{"ctx-size": context})

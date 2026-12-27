@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import configparser
 import csv
-import io
 import hashlib
+import io
 import json
 import os
 import re
@@ -195,7 +195,7 @@ def nvidia_devices():
     for row in csv.reader(io.StringIO(out.strip())):
         if len(row) != len(fields):
             continue
-        item = dict(zip(fields, [x.strip() for x in row]))
+        item = dict(zip(fields, [x.strip() for x in row], strict=True))
         try:
             for k in ("index", "memory.total", "memory.free", "memory.used"):
                 item[k] = int(float(item[k]))

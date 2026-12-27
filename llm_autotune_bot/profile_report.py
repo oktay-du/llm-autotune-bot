@@ -9,8 +9,8 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
-from rich.table import Table
 from rich.console import Group
+from rich.table import Table
 from rich.text import Text
 
 from .core import VOLATILE, fingerprint

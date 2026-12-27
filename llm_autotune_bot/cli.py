@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import copy
+import csv
 import datetime as dt
 import hashlib
 import json
@@ -13,18 +13,25 @@ import shutil
 import sys
 import time
 from pathlib import Path
+
 import psutil
 from rich.console import Console
+from rich.live import Live
+from rich.panel import Panel
+from rich.prompt import Confirm, IntPrompt, Prompt
+from rich.table import Table
 from rich.text import Text
 from rich.theme import Theme
-from rich.panel import Panel
-from rich.live import Live
-from rich.table import Table
-from rich.prompt import Prompt, IntPrompt, Confirm
+
+from . import suite
+from .benchmark_display import BenchmarkDisplay
+from .cli_suite import handle_suite_command
 from .core import (
+    PATH_KEYS,
     atomic_json,
-    read_ini,
     candidate_profiles,
+    classify,
+    command,
     default_roots,
     device_list,
     discover,
@@ -32,27 +39,24 @@ from .core import (
     gguf_header,
     nvidia_devices,
     options,
+    read_ini,
     seed_profile,
-    classify,
-    PATH_KEYS,
-    command,
 )
-from .runtime import args_for, exclusive, measure, rank
-from .benchmark_display import BenchmarkDisplay
 from .profile_report import (
-    review_result,
-    run_table,
+    CATEGORIES,
+    categories_text,
+    collect,
     config_values,
     explain,
-    CATEGORIES,
-    collect,
     export_report,
     model_groups,
     model_table,
+    review_result,
+    run_table,
     top_table,
-    categories_text,
     top_three,
 )
+from .runtime import args_for, exclusive, measure, rank
 
 HERE = Path(__file__).parent.resolve()
 CONSOLE = Console(
@@ -596,31 +600,65 @@ def run_plan(exe, snapshot, plan, output, refine=0):
     candidates = plan["candidates"]
     completed = set()
     realized = []
-    with exclusive():
-        with BenchmarkDisplay(CONSOLE, f"{model_id} · {device}", len(candidates), state) as display:
-            rounds = [candidates]
-            for round_number, group in enumerate(rounds):
-                for candidate in group:
-                    profile = dict(candidate["profile"], device=device)
-                    for field in ("mmproj-device", "spec-draft-device", "device-draft"):
-                        if field in profile:
-                            profile[field] = device
-                    candidate = {
-                        **candidate,
-                        "profile": profile,
-                        "fingerprint": fingerprint(profile),
-                    }
-                    if candidate["fingerprint"] in completed:
-                        continue
-                    completed.add(candidate["fingerprint"])
-                    display.begin(candidate["label"], candidate["profile"])
+    with exclusive(), BenchmarkDisplay(CONSOLE, f"{model_id} · {device}", len(candidates), state) as display:
+        rounds = [candidates]
+        for round_number, group in enumerate(rounds):
+            for candidate in group:
+                profile = dict(candidate["profile"], device=device)
+                for field in ("mmproj-device", "spec-draft-device", "device-draft"):
+                    if field in profile:
+                        profile[field] = device
+                candidate = {
+                    **candidate,
+                    "profile": profile,
+                    "fingerprint": fingerprint(profile),
+                }
+                if candidate["fingerprint"] in completed:
+                    continue
+                completed.add(candidate["fingerprint"])
+                display.begin(candidate["label"], candidate["profile"])
+                result = measure(
+                    exe,
+                    candidate,
+                    role,
+                    supported,
+                    gpu,
+                    out / f"{len(results) + 1:03d}-{candidate['fingerprint']}",
+                    prompt_sizes=settings["prompt_sizes"],
+                    generated=settings["generated"],
+                    repeats=settings["repeats"],
+                    needle_tokens=settings.get("needle_tokens", 0),
+                    vision_image=settings.get("vision_image"),
+                    vision_prompt=settings.get("vision_prompt"),
+                    vision_expected=settings.get("vision_expected"),
+                    audio=settings.get("audio"),
+                    warmups=settings.get("warmups", 0),
+                    minimum_vram=settings.get("minimum_vram", 256),
+                    on_status=display.status,
+                    runtime_version=snapshot.get("runtime_version"),
+                    gpu_uuid=(gpu or {}).get("uuid"),
+                    device_state=state,
+                )
+                if result["status"] == "failed" and any(
+                    x in str(result.get("error", "")).lower()
+                    for x in (
+                        "10054",
+                        "connection reset",
+                        "remote end closed",
+                        "connection aborted",
+                    )
+                ):
+                    first_error = result["error"]
+                    results.append(result)
+                    atomic_json(out / "results.json", results)
+                    display.status("Transient local connection reset; retrying")
                     result = measure(
                         exe,
                         candidate,
                         role,
                         supported,
                         gpu,
-                        out / f"{len(results) + 1:03d}-{candidate['fingerprint']}",
+                        out / f"{len(results) + 1:03d}-{candidate['fingerprint']}-retry",
                         prompt_sizes=settings["prompt_sizes"],
                         generated=settings["generated"],
                         repeats=settings["repeats"],
@@ -636,79 +674,44 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                         gpu_uuid=(gpu or {}).get("uuid"),
                         device_state=state,
                     )
-                    if result["status"] == "failed" and any(
-                        x in str(result.get("error", "")).lower()
-                        for x in (
-                            "10054",
-                            "connection reset",
-                            "remote end closed",
-                            "connection aborted",
-                        )
-                    ):
-                        first_error = result["error"]
-                        results.append(result)
-                        atomic_json(out / "results.json", results)
-                        display.status("Transient local connection reset; retrying")
-                        result = measure(
-                            exe,
-                            candidate,
-                            role,
-                            supported,
-                            gpu,
-                            out / f"{len(results) + 1:03d}-{candidate['fingerprint']}-retry",
-                            prompt_sizes=settings["prompt_sizes"],
-                            generated=settings["generated"],
-                            repeats=settings["repeats"],
-                            needle_tokens=settings.get("needle_tokens", 0),
-                            vision_image=settings.get("vision_image"),
-                            vision_prompt=settings.get("vision_prompt"),
-                            vision_expected=settings.get("vision_expected"),
-                            audio=settings.get("audio"),
-                            warmups=settings.get("warmups", 0),
-                            minimum_vram=settings.get("minimum_vram", 256),
-                            on_status=display.status,
-                            runtime_version=snapshot.get("runtime_version"),
-                            gpu_uuid=(gpu or {}).get("uuid"),
-                            device_state=state,
-                        )
-                        result["previous_attempt_error"] = first_error
-                        result["attempt"] = 2
-                    result = review_result(result, settings.get("vision_expected"))
-                    results.append(result)
-                    realized.append(candidate)
-                    atomic_json(out / "results.json", results)
-                    atomic_json(out / "replay-plan.json", dict(plan, candidates=realized))
-                    display.finish(result)
-                    if result.get("error") in (
-                        "AC disconnected",
-                        "system RAM reserve reached",
-                        "pagefile growth exceeded 512 MiB",
-                        "GPU temperature limit reached",
-                        "VRAM reserve reached",
-                        "VRAM telemetry unavailable",
-                        "GPU already occupied, release existing work first",
-                    ):
-                        safety_error = result["error"]
-                        break
-                else:
-                    if round_number == 0 and refine:
-                        choices = rank(
-                            results, model_id, state, reserve=settings.get("minimum_vram", 256)
-                        )
-                        best = next((x for x in choices if x["purpose"] == "text"), None)
-                        if best:
-                            next_round = [
-                                c
-                                for c in candidate_profiles(
-                                    best["profile"], supported, plan["model"], limit=None
-                                )
-                                if c["fingerprint"] not in completed
-                            ][:refine]
-                            if next_round:
-                                rounds.append(next_round)
-                                display.total = len(candidates) + len(next_round)
-                    continue
-                break
+                    result["previous_attempt_error"] = first_error
+                    result["attempt"] = 2
+                result = review_result(result, settings.get("vision_expected"))
+                results.append(result)
+                realized.append(candidate)
+                atomic_json(out / "results.json", results)
+                atomic_json(out / "replay-plan.json", dict(plan, candidates=realized))
+                display.finish(result)
+                if result.get("error") in (
+                    "AC disconnected",
+                    "system RAM reserve reached",
+                    "pagefile growth exceeded 512 MiB",
+                    "GPU temperature limit reached",
+                    "VRAM reserve reached",
+                    "VRAM telemetry unavailable",
+                    "GPU already occupied, release existing work first",
+                ):
+                    safety_error = result["error"]
+                    break
+            else:
+                if round_number == 0 and refine:
+                    choices = rank(
+                        results, model_id, state, reserve=settings.get("minimum_vram", 256)
+                    )
+                    best = next((x for x in choices if x["purpose"] == "text"), None)
+                    if best:
+                        next_round = [
+                            c
+                            for c in candidate_profiles(
+                                best["profile"], supported, plan["model"], limit=None
+                            )
+                            if c["fingerprint"] not in completed
+                        ][:refine]
+                        if next_round:
+                            rounds.append(next_round)
+                            display.total = len(candidates) + len(next_round)
+                continue
+            break
     with (out / "run-summary.csv").open("w", encoding="utf-8-sig", newline="") as f:
         fields = [
             "candidate",
@@ -748,7 +751,7 @@ def run_plan(exe, snapshot, plan, output, refine=0):
             telemetry = r["telemetry"]
             resolved = r.get("resolved", {})
             needle = r.get("needle", {})
-            avg = lambda k: round(workload_median(speed, k), 5) if speed else ""
+            avg = lambda k, speed=speed: round(workload_median(speed, k), 5) if speed else ""
             writer.writerow(
                 dict(
                     candidate=csv_safe(r["label"]),
@@ -1054,7 +1057,7 @@ def interactive(args, exe, snapshot, catalog):
             Panel(
                 menu,
                 title="[bold bright_green]LLM AUTOTUNE BOT[/]",
-                subtitle="[green]MODEL DISCOVERY  /  BENCHMARK  /  PROFILES[/]",
+                subtitle="[green]MODEL FINDER / TUNING / BENCHMARK / QUALITY / KV / SECURITY / COMPARE / HISTORY[/]",
                 border_style="green",
             )
         )
@@ -1475,6 +1478,56 @@ def main():
     ap.add_argument("--warmups", type=int, default=0, help="Untimed text runs before each workload (0-5)")
     ap.add_argument("--vram-reserve", type=int, default=256, help="Free VRAM stop threshold in MiB (minimum 100)")
     ap.add_argument("--screen", action="store_true", help="Prioritize cache, microbatch and draft candidates")
+    ap.add_argument("--areas", action="store_true", help="Show the eight suite areas")
+    ap.add_argument("--model-finder", action="store_true", help="Rank installed GGUF models by fit for a purpose")
+    ap.add_argument("--tuning-plan", action="store_true", help="Create per-purpose tuning candidates and a stack plan")
+    ap.add_argument("--purposes", nargs="+", choices=sorted(suite.PURPOSES), default=["small-tasks", "coding", "long-context"])
+    ap.add_argument("--benchmark-plan", choices=["standard-v1", "decode-v1"], help="Write a frozen benchmark fixture bundle")
+    ap.add_argument("--quality-plan", action="store_true", help="Write the built-in quality-eval task plan")
+    ap.add_argument("--kv-parity-plan", action="store_true", help="Write a KV parity plan against f16/f16")
+    ap.add_argument("--kv-candidates", nargs="+", default=["q8_0/q8_0", "q8_0/q4_0", "q4_0/q4_0"])
+    ap.add_argument("--security-datasets", action="store_true", help="List optional safety-eval datasets")
+    ap.add_argument("--download-dataset", choices=sorted(suite.DATASET_CATALOG), help="Download one official safety dataset after confirmation")
+    ap.add_argument("--confirm-download", action="store_true", help="Confirm the selected dataset download")
+    ap.add_argument("--safety-dataset", help="Validate a local safety-eval dataset without sending prompts")
+    ap.add_argument("--history", action="store_true", help="List previous benchmark/eval results")
+    ap.add_argument("--tests", action="store_true", help="List local and optional downloadable tests")
+    ap.add_argument("--install-test", choices=sorted(suite.TEST_CATALOG), help="Install one optional test package")
+    ap.add_argument("--confirm-consent", action="store_true", help="Confirm license/source consent for an optional test download")
+    ap.add_argument("--run-modes", action="store_true", help="Show Minimal/Standard/Full scaling and ETA")
+    ap.add_argument("--mode", choices=sorted(suite.RUN_MODES), default="standard", help="Test length mode")
+    ap.add_argument("--decode-tps", type=float, default=40.0, help="Estimated or measured decode tok/s for ETA")
+    ap.add_argument("--prefill-tps", type=float, default=2500.0, help="Estimated or measured prefill tok/s for ETA")
+    ap.add_argument("--load-seconds", type=float, default=8.0, help="Estimated model load seconds for ETA")
+    ap.add_argument("--measured-minimal-seconds", type=float, help="Measured Minimal wall time used to calibrate Standard/Full ETA")
+    ap.add_argument("--test-selection", choices=["standard", "full"], default="standard", help="Which tests run: standard has no downloads/duplicates, full has every test")
+    ap.add_argument("--toggle", action="append", default=[], metavar="TEST=on|off", help="Checkbox toggle; any change switches selection to custom")
+    ap.add_argument("--show-selection", action="store_true", help="Show test checkboxes with per-test ETA")
+    ap.add_argument("--menu", action="store_true", help="Show start-menu model/tuning state")
+    ap.add_argument("--workflow-plan", action="store_true", help="Show tuning-first then benchmark workflow")
+    ap.add_argument("--models", nargs="+", default=[], help="Selected model names/files for menu/workflow")
+    ap.add_argument("--rank-models", action="store_true", help="Rank installed models for a job")
+    ap.add_argument("--job", default="coding", help="Job for model ranking")
+    ap.add_argument("--censorship", choices=["any", "censored", "uncensored"], default="any", help="Benchmark censorship filter")
+    ap.add_argument("--settings", action="store_true", help="Show permanent settings")
+    ap.add_argument("--set-model-censorship", metavar="MODEL=censored|uncensored", help="Save one model censorship answer")
+    ap.add_argument("--reset-censored-settings", action="store_true", help="Reset only model censorship answers")
+    ap.add_argument("--scan-model", metavar="PATH", help="Scan one model file and insert it into the local catalog")
+    ap.add_argument("--model-catalog", action="store_true", help="Show local scanned model catalog")
+    ap.add_argument("--run-tuning", action="store_true", help="Run live purpose tuning for --model-path")
+    ap.add_argument("--run-benchmark", action="store_true", help="Run baseline vs tuned benchmark")
+    ap.add_argument("--run-quality", action="store_true", help="Run quality eval against --target-port")
+    ap.add_argument("--run-kv-parity", action="store_true", help="Run KV parity against --target-port")
+    ap.add_argument("--run-security", action="store_true", help="Run security eval from --safety-dataset against --target-port")
+    ap.add_argument("--run-suite", action="store_true", help="Run tuning then benchmark")
+    ap.add_argument("--interactive-menu", action="store_true", help="Interactive start menu")
+    ap.add_argument("--doctor", action="store_true", help="Check exe/model folders/output")
+    ap.add_argument("--settings-menu", action="store_true", help="Interactive permanent settings menu")
+    ap.add_argument("--compare-reports", nargs=2, metavar=("BASE", "NEW"), help="Compare suite reports")
+    ap.add_argument("--history-report", action="store_true", help="Write history report")
+    ap.add_argument("--target-port", type=int, help="Local llama-server port for quality/KV/security")
+    ap.add_argument("--judge-port", type=int, help="Local judge llama-server port")
+    ap.add_argument("--json", action="store_true", help="Print machine-readable JSON for suite modes")
     args = ap.parse_args()
     if not 0 <= args.warmups <= 5 or args.vram_reserve < 100:
         ap.error("Use 0–5 warmups and at least 100 MiB free VRAM.")
@@ -1491,7 +1544,8 @@ def main():
             ("--quick-test", args.quick_test),
             ("--all", args.all),
             ("--replay", bool(args.replay)),
-            ("--model-id/--model-path/--base-profile", bool(args.model_id or args.model_path or args.base_profile)),
+            ("--model-id/--model-path/--base-profile", bool((args.model_id or args.model_path or args.base_profile) and not (args.run_tuning or args.run_benchmark or args.run_suite))),
+            ("suite mode", bool(args.areas or args.model_finder or args.tuning_plan or args.benchmark_plan or args.quality_plan or args.kv_parity_plan or args.security_datasets or args.download_dataset or args.safety_dataset or args.history or args.tests or args.install_test or args.run_modes or args.show_selection or args.menu or args.workflow_plan or args.rank_models or args.settings or args.set_model_censorship or args.reset_censored_settings or args.scan_model or args.model_catalog or args.run_tuning or args.run_benchmark or args.run_quality or args.run_kv_parity or args.run_security or args.run_suite or args.interactive_menu or args.doctor or args.settings_menu or args.compare_reports or args.history_report)),
         )
         if enabled
     ]
@@ -1503,12 +1557,14 @@ def main():
     for variation in args.vary:
         if "=" not in variation or not all(variation.split("=", 1)):
             ap.error("Variation must use KEY=VALUE1;VALUE2.")
-    from .overview import show_demo, compare_files
+    from .overview import compare_files, show_demo
 
     if args.demo:
         return show_demo(CONSOLE)
     if args.compare:
         return compare_files(CONSOLE, *args.compare)
+    if handle_suite_command(args, CONSOLE, model_row):
+        return
     if (
         args.repeats < 1
         or args.generated < 1
@@ -1545,6 +1601,34 @@ def main():
     REPORT_PATH = Path(args.export_dir) / "all-profiles.ini"
     REPORT_CATALOG = catalog
     REPORT_DIRS = [out]
+    if args.model_finder or args.tuning_plan:
+        roots = [Path(v).expanduser() for v in args.model_dir] if args.model_dir else [p for p in default_roots() if p.is_dir()]
+        inventory = discover(roots)
+        if args.model_finder:
+            rows = suite.recommend_models(inventory, snapshot, purpose=args.purposes[0], limit=args.max_candidates)
+            path = Path(args.output) / "model-finder.json"
+            atomic_json(path, {"schema": 1, "kind": "model-finder", "purpose": args.purposes[0], "hardware": snapshot, "recommendations": rows})
+            if args.json:
+                CONSOLE.print_json(data={"path": str(path), "recommendations": rows})
+            else:
+                table = Table(title=f"Model Finder · {args.purposes[0]}", border_style="bright_green", header_style="bold bright_green")
+                for column in ("Fit", "Model", "Mode", "Ctx", "Decode", "Confidence", "Score"):
+                    table.add_column(column)
+                for row in rows:
+                    table.add_row(row["fit"], Text(str(row["model"])), (row["placement"] or {}).get("mode", "—"), str(row["context_served"] or "—"), ("~" + str(row["estimate"]["decode_tok_s"])) if row["estimate"]["decode_tok_s"] else "unknown", row["estimate"]["confidence"], str(row["score"]))
+                CONSOLE.print(table)
+                CONSOLE.print(f"Saved: {path}")
+            return
+        if not args.model_path:
+            raise ValueError("Tuning plan needs --model-path")
+        model = model_row(args.model_path)
+        supported, _ = options(exe)
+        base = seed_profile(model, supported, "CUDA0")
+        plan = suite.tuning_plan(base, supported, model, args.purposes, budget=args.max_candidates)
+        path = Path(args.output) / "tuning-plan.json"
+        atomic_json(path, plan)
+        CONSOLE.print_json(data={"path": str(path), "purposes": list(plan["purposes"]), "stack": plan["stack"]})
+        return
     if args.report_only:
         rows = collect(catalog, REPORT_DIRS)
         if not rows:

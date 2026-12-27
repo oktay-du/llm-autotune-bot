@@ -1,9 +1,9 @@
 """Path-free terminal pages. Display synthetic examples or paired local measurements."""
 
 import json
+from math import isfinite
 from pathlib import Path
 from statistics import median
-from math import isfinite
 
 from rich import box
 from rich.panel import Panel

@@ -1,5 +1,6 @@
-from .cli import main
 from rich.console import Console
+
+from .cli import main
 
 
 def run():

@@ -105,9 +105,8 @@ class AuditTests(TestCase):
         }
         with patch.object(runtime, "encode", side_effect=[[1], [2], list(range(510))]), patch.object(
             runtime, "api_stream", return_value=(data, 0.1)
-        ):
-            with self.assertRaises(RuntimeError):
-                runtime.text_probe(1, 512, 128, 1, Mock())
+        ), self.assertRaises(RuntimeError):
+            runtime.text_probe(1, 512, 128, 1, Mock())
 
     def test_candidate_generation_avoids_contradictions(self):
         base = {

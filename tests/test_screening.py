@@ -1,6 +1,8 @@
 from unittest import TestCase
-from unittest.mock import patch, Mock
-from llm_autotune_bot import overview, runtime, core
+from unittest.mock import Mock, patch
+
+from llm_autotune_bot import core, overview, runtime
+
 
 class ScreeningTests(TestCase):
     def test_screen_respects_runtime_and_limits(self):

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from .profile_report import config_values, config_summary, explain, brief
 import random
 import statistics
 import time
-from rich.console import Group
+
 from rich.cells import cell_len
+from rich.console import Group
 from rich.live import Live
 from rich.text import Text
+
+from .profile_report import brief, config_summary, config_values, explain
 
 
 class BenchmarkDisplay:
@@ -49,7 +51,7 @@ class BenchmarkDisplay:
             )
         return self
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(self, exc_type, exc, _tb):
         if self.live:
             if exc_type is None:
                 for height in range(min(18, max(4, self.console.height // 2)), 0, -2):

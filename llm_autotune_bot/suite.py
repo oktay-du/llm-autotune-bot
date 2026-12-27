@@ -13,8 +13,8 @@ import functools
 import hashlib
 import io
 import json
-import re
 import math
+import re
 import statistics
 import urllib.request
 from pathlib import Path

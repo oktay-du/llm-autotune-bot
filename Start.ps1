@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $flags = @($args)
 $version = '1.1.0'
-$sourceStamp = 'be843ef4bcb8b4e5f592e1c7b0b6d823307b557ae97ae85c06002ef5aff8b6b8'
+$sourceStamp = 'b9316b102f60e9fc5fe1cfd03bda4345fe6b9b7fb9261bfcb822e574a4ce84a4'
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "LLM-Autotune-Bot\$version"
 $python = Join-Path $root 'env\Scripts\python.exe'
 $app = Join-Path $root 'app'
@@ -5327,8 +5327,8 @@ import functools
 import hashlib
 import io
 import json
-import re
 import math
+import re
 import statistics
 import urllib.request
 from pathlib import Path

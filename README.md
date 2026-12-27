@@ -64,7 +64,7 @@ Live tuning requires GGUF weights, a compatible llama.cpp server and an NVIDIA G
 <summary>Start a fixed version with SHA-256 verification</summary>
 
 ```powershell
-$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.0/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq '516511ABAF8B208AF1233691716DFF4037142BA5ADBF126F58EFD93920E2D3AE') { & $file } else { throw 'Launcher verification failed' }
+$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.0/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq 'F3F1B2CAE1EB2E86A52B90C3BA81CC4DEE55740FDF7CE34E7A7857B957646BD6') { & $file } else { throw 'Launcher verification failed' }
 ```
 
 </details>

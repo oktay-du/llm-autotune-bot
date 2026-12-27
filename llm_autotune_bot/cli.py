@@ -1612,10 +1612,10 @@ def main():
                 CONSOLE.print_json(data={"path": str(path), "recommendations": rows})
             else:
                 table = Table(title=f"Model Finder · {args.purposes[0]}", border_style="bright_green", header_style="bold bright_green")
-                for column in ("Fit", "Model", "Mode", "Ctx", "Decode", "Confidence", "Score"):
+                for column in ("Fit", "Model", "Folder", "Mode", "Ctx", "Decode", "Confidence", "Score"):
                     table.add_column(column)
                 for row in rows:
-                    table.add_row(row["fit"], Text(str(row["model"])), (row["placement"] or {}).get("mode", "—"), str(row["context_served"] or "—"), ("~" + str(row["estimate"]["decode_tok_s"])) if row["estimate"]["decode_tok_s"] else "unknown", row["estimate"]["confidence"], str(row["score"]))
+                    table.add_row(row["fit"], Text(str(row["model"])), Text(str(Path(str(row.get("path", ""))).parent.name)), (row["placement"] or {}).get("mode", "—"), str(row["context_served"] or "—"), ("~" + str(row["estimate"]["decode_tok_s"])) if row["estimate"]["decode_tok_s"] else "unknown", row["estimate"]["confidence"], str(row["score"]))
                 CONSOLE.print(table)
                 CONSOLE.print(f"Saved: {path}")
             return

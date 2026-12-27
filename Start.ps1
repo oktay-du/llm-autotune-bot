@@ -1,10 +1,10 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 # LLM Autotune Bot 1.1.0 | PolyForm Noncommercial 1.0.0
 # Accept CLI flags exactly as supplied; no flags opens the guided menu.
 $ErrorActionPreference = 'Stop'
 $flags = @($args)
 $version = '1.1.0'
-$sourceStamp = '1a6d373997274317f3a193b6992527054399fc8cc677473962c4f4609c827cd6'
+$sourceStamp = 'be843ef4bcb8b4e5f592e1c7b0b6d823307b557ae97ae85c06002ef5aff8b6b8'
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "LLM-Autotune-Bot\$version"
 $python = Join-Path $root 'env\Scripts\python.exe'
 $app = Join-Path $root 'app'
@@ -70,7 +70,12 @@ if (!$installed) {
     }
     $launcher = [pscustomobject]@{ Source = $foundPython.Source }
     $prefix = @($foundPython.Prefix)
-    Confirm-Step 'Set up an isolated environment with Rich and psutil from PyPI?'
+    $envReady = $false
+    if (Test-Path -LiteralPath $python) {
+        & $python -I -B -c 'import rich, psutil' 2>$null
+        $envReady = ($LASTEXITCODE -eq 0)
+    }
+    if (!$envReady) { Confirm-Step 'Set up an isolated environment with Rich and psutil from PyPI?' }
     [void][IO.Directory]::CreateDirectory($root)
     $setupLock = $null
     for ($attempt = 0; $attempt -lt 240 -and !$setupLock; $attempt++) {
@@ -2055,10 +2060,10 @@ def main():
                 CONSOLE.print_json(data={"path": str(path), "recommendations": rows})
             else:
                 table = Table(title=f"Model Finder · {args.purposes[0]}", border_style="bright_green", header_style="bold bright_green")
-                for column in ("Fit", "Model", "Mode", "Ctx", "Decode", "Confidence", "Score"):
+                for column in ("Fit", "Model", "Folder", "Mode", "Ctx", "Decode", "Confidence", "Score"):
                     table.add_column(column)
                 for row in rows:
-                    table.add_row(row["fit"], Text(str(row["model"])), (row["placement"] or {}).get("mode", "—"), str(row["context_served"] or "—"), ("~" + str(row["estimate"]["decode_tok_s"])) if row["estimate"]["decode_tok_s"] else "unknown", row["estimate"]["confidence"], str(row["score"]))
+                    table.add_row(row["fit"], Text(str(row["model"])), Text(str(Path(str(row.get("path", ""))).parent.name)), (row["placement"] or {}).get("mode", "—"), str(row["context_served"] or "—"), ("~" + str(row["estimate"]["decode_tok_s"])) if row["estimate"]["decode_tok_s"] else "unknown", row["estimate"]["confidence"], str(row["score"]))
                 CONSOLE.print(table)
                 CONSOLE.print(f"Saved: {path}")
             return
@@ -2517,6 +2522,11 @@ def classify(path, meta):
         return "adapter"
     if any(x in name for x in ("dflash", "draft", "-mtp-", "mtp-")) or "draft" in typ:
         return "draft"
+    parts = {part.lower() for part in path.parts}
+    if parts & {"comfyui", "diffusion_models", "checkpoints", "loras", "vae", "text_encoders"}:
+        return "other"
+    if name.startswith("base_model") or str(meta.get("general.name", "")).lower() == "base_model":
+        return "other"
     if any(x in arch for x in NON_LLM) or any(
         x in name
         for x in (
@@ -5317,6 +5327,7 @@ import functools
 import hashlib
 import io
 import json
+import re
 import math
 import statistics
 import urllib.request
@@ -5589,6 +5600,19 @@ def fit_model(
                 "free_after": {"gpu": usable_vram, "ram": usable_ram - weights - kv},
             }
         )
+    if not placements and experts and vram_total:
+        # MoE experts can stream from SSD (mmap + expert cache); slow but runnable.
+        gpu_weights = max(0, usable_vram - kv - compute)
+        ram_weights = min(usable_ram, max(0, weights - gpu_weights))
+        placements.append(
+            {
+                "mode": "gpu+ram+ssd-experts",
+                "fit": "marginal",
+                "bytes": {"gpu": gpu_weights + kv + compute, "ram": ram_weights,
+                          "ssd_stream": max(0, weights - gpu_weights - ram_weights)},
+                "free_after": {"gpu": 0, "ram": usable_ram - ram_weights},
+            }
+        )
     order = {"perfect": 0, "good": 1, "marginal": 2}
     placements.sort(key=lambda p: (order.get(p["fit"], 9), p["bytes"]["ssd_stream"], p["bytes"]["ram"]))
     chosen = placements[0] if placements else None
@@ -5597,9 +5621,14 @@ def fit_model(
     active_bytes = weights
     if experts and active:
         active_bytes = int(weights * (0.28 + 0.72 * min(1.0, active / experts)))
+    name_match = re.search(r"(\d+(?:\.\d+)?)B-A(\d+(?:\.\d+)?)B", str(model.get("name") or ""), re.I)
+    if name_match and float(name_match.group(1)) > 0:
+        # e.g. 35B-A3B: only ~3B params are active per token.
+        active_bytes = int(weights * float(name_match.group(2)) / float(name_match.group(1)))
     bandwidth = 180.0 if chosen and chosen["mode"] == "gpu" else 45.0
     if chosen and chosen["bytes"]["ssd_stream"]:
-        bandwidth = 3.5
+        resident = max(0.0, 1.0 - chosen["bytes"]["ssd_stream"] / max(1, weights))
+        bandwidth = 3.5 + 86.5 * resident
     elif chosen and chosen["bytes"]["ram"]:
         bandwidth = 28.0
     decode = None
@@ -5607,6 +5636,7 @@ def fit_model(
         decode = round((bandwidth * 1024**3 / active_bytes) * 0.55, 1)
     return {
         "model": model.get("name"),
+        "path": model.get("path"),
         "filename": model.get("filename"),
         "role": model.get("role"),
         "architecture": model.get("architecture"),
@@ -5648,6 +5678,12 @@ def recommend_models(inventory, hardware, purpose="coding", context=None, limit=
         if purpose not in ("embedding", "rerank", "asr") and model.get("role") not in ("text",):
             continue
         fit = fit_model(model, hardware, context=context)
+        reduced = context
+        while fit["fit"] == "too-tight" and reduced > 4096:
+            reduced //= 2
+            fit = fit_model(model, hardware, context=reduced)
+            fit["context_requested"] = context
+            fit["context_reduced"] = reduced != context
         fit_score = {"perfect": 100, "good": 80, "marginal": 45, "too-tight": 0}[fit["fit"]]
         speed = fit["estimate"]["decode_tok_s"] or 0
         speed_score = min(100, speed * 2)

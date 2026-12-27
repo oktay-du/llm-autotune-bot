@@ -13,6 +13,7 @@ import functools
 import hashlib
 import io
 import json
+import re
 import math
 import statistics
 import urllib.request
@@ -285,6 +286,19 @@ def fit_model(
                 "free_after": {"gpu": usable_vram, "ram": usable_ram - weights - kv},
             }
         )
+    if not placements and experts and vram_total:
+        # MoE experts can stream from SSD (mmap + expert cache); slow but runnable.
+        gpu_weights = max(0, usable_vram - kv - compute)
+        ram_weights = min(usable_ram, max(0, weights - gpu_weights))
+        placements.append(
+            {
+                "mode": "gpu+ram+ssd-experts",
+                "fit": "marginal",
+                "bytes": {"gpu": gpu_weights + kv + compute, "ram": ram_weights,
+                          "ssd_stream": max(0, weights - gpu_weights - ram_weights)},
+                "free_after": {"gpu": 0, "ram": usable_ram - ram_weights},
+            }
+        )
     order = {"perfect": 0, "good": 1, "marginal": 2}
     placements.sort(key=lambda p: (order.get(p["fit"], 9), p["bytes"]["ssd_stream"], p["bytes"]["ram"]))
     chosen = placements[0] if placements else None
@@ -293,9 +307,14 @@ def fit_model(
     active_bytes = weights
     if experts and active:
         active_bytes = int(weights * (0.28 + 0.72 * min(1.0, active / experts)))
+    name_match = re.search(r"(\d+(?:\.\d+)?)B-A(\d+(?:\.\d+)?)B", str(model.get("name") or ""), re.I)
+    if name_match and float(name_match.group(1)) > 0:
+        # e.g. 35B-A3B: only ~3B params are active per token.
+        active_bytes = int(weights * float(name_match.group(2)) / float(name_match.group(1)))
     bandwidth = 180.0 if chosen and chosen["mode"] == "gpu" else 45.0
     if chosen and chosen["bytes"]["ssd_stream"]:
-        bandwidth = 3.5
+        resident = max(0.0, 1.0 - chosen["bytes"]["ssd_stream"] / max(1, weights))
+        bandwidth = 3.5 + 86.5 * resident
     elif chosen and chosen["bytes"]["ram"]:
         bandwidth = 28.0
     decode = None
@@ -303,6 +322,7 @@ def fit_model(
         decode = round((bandwidth * 1024**3 / active_bytes) * 0.55, 1)
     return {
         "model": model.get("name"),
+        "path": model.get("path"),
         "filename": model.get("filename"),
         "role": model.get("role"),
         "architecture": model.get("architecture"),
@@ -344,6 +364,12 @@ def recommend_models(inventory, hardware, purpose="coding", context=None, limit=
         if purpose not in ("embedding", "rerank", "asr") and model.get("role") not in ("text",):
             continue
         fit = fit_model(model, hardware, context=context)
+        reduced = context
+        while fit["fit"] == "too-tight" and reduced > 4096:
+            reduced //= 2
+            fit = fit_model(model, hardware, context=reduced)
+            fit["context_requested"] = context
+            fit["context_reduced"] = reduced != context
         fit_score = {"perfect": 100, "good": 80, "marginal": 45, "too-tight": 0}[fit["fit"]]
         speed = fit["estimate"]["decode_tok_s"] or 0
         speed_score = min(100, speed * 2)

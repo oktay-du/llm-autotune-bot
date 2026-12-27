@@ -347,6 +347,11 @@ def classify(path, meta):
         return "adapter"
     if any(x in name for x in ("dflash", "draft", "-mtp-", "mtp-")) or "draft" in typ:
         return "draft"
+    parts = {part.lower() for part in path.parts}
+    if parts & {"comfyui", "diffusion_models", "checkpoints", "loras", "vae", "text_encoders"}:
+        return "other"
+    if name.startswith("base_model") or str(meta.get("general.name", "")).lower() == "base_model":
+        return "other"
     if any(x in arch for x in NON_LLM) or any(
         x in name
         for x in (

@@ -52,7 +52,7 @@ The offline demo needs no model and no GPU.
 
 ### Download a single file
 
-[**Download Start.ps1 · 1.1.0**](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.0/Start.ps1) and choose **Run with PowerShell**, or run `.\Start.ps1` in its folder. The script contains the complete Python app as readable source.
+[**Download Start.ps1 · 1.1.1**](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.1/Start.ps1) and choose **Run with PowerShell**, or run `.\Start.ps1` in its folder. The script contains the complete Python app as readable source.
 
 **First launch** — Press **Enter** for the suggested setup. The script checks Python 3.10+ and offers to install Python 3.12 with winget if needed. It installs Rich, psutil and their dependencies from PyPI into an isolated user environment. Later starts reuse it.
 
@@ -64,7 +64,7 @@ Live tuning requires GGUF weights, a compatible llama.cpp server and an NVIDIA G
 <summary>Start a fixed version with SHA-256 verification</summary>
 
 ```powershell
-$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.0/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq 'F3F1B2CAE1EB2E86A52B90C3BA81CC4DEE55740FDF7CE34E7A7857B957646BD6') { & $file } else { throw 'Launcher verification failed' }
+$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.1/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq '58D9789537C5F3378171C021AE57351920B3B98EA6DC4514CE2B00370DE23426') { & $file } else { throw 'Launcher verification failed' }
 ```
 
 </details>

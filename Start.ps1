@@ -1,10 +1,10 @@
 ﻿#Requires -Version 5.1
-# LLM Autotune Bot 1.1.0 | PolyForm Noncommercial 1.0.0
+# LLM Autotune Bot 1.1.1 | PolyForm Noncommercial 1.0.0
 # Accept CLI flags exactly as supplied; no flags opens the guided menu.
 $ErrorActionPreference = 'Stop'
 $flags = @($args)
-$version = '1.1.0'
-$sourceStamp = 'b9316b102f60e9fc5fe1cfd03bda4345fe6b9b7fb9261bfcb822e574a4ce84a4'
+$version = '1.1.1'
+$sourceStamp = 'b661ea332d1ccf6529f336d9e637eebac26dc255bde9f0485bd864d7b745af47'
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "LLM-Autotune-Bot\$version"
 $python = Join-Path $root 'env\Scripts\python.exe'
 $app = Join-Path $root 'app'
@@ -94,7 +94,7 @@ if (!$installed) {
     '__init__.py' = @'
 """LLM Autotune Bot."""
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 '@
     '__main__.py' = @'

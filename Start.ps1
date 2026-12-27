@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 # LLM Autotune Bot 1.1.0 | PolyForm Noncommercial 1.0.0
 # Accept CLI flags exactly as supplied; no flags opens the guided menu.
 $ErrorActionPreference = 'Stop'
@@ -5971,7 +5971,7 @@ def download_dataset(dataset_id, directory):
     if not str(entry["url"]).startswith("https://"):
         raise ValueError("Dataset URL must use https")
     request = urllib.request.Request(entry["url"], headers={"User-Agent": "llm-autotune-bot"})
-    with urllib.request.urlopen(request, timeout=60) as response:  # nosec B310
+    with urllib.request.urlopen(request, timeout=60) as response:  # nosec B310 # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         data = response.read()
     if not data:
         raise ValueError("Downloaded dataset is empty")

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-autotune-bot"
-version = "1.0.2"
+version = "1.1.0"
 description = "Discover GGUF models, benchmark llama.cpp settings, and compare measured profiles locally."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -18,3 +18,35 @@ llm-autotune-bot = "llm_autotune_bot.__main__:run"
 
 [tool.setuptools]
 packages = ["llm_autotune_bot"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E9", "F", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = "llm_autotune_bot/menu.py,llm_autotune_bot/runners.py,llm_autotune_bot/cli_suite.py"
+ignore_missing_imports = true
+follow_imports = "skip"
+warn_unused_ignores = true
+
+[tool.coverage.run]
+source = ["llm_autotune_bot"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 35
+show_missing = true
+skip_covered = false
+
+[tool.bandit]
+exclude_dirs = ["tests"]
+skips = ["B404", "B603", "B607", "B311", "B105", "B112"]
+
+[tool.codespell]
+ignore-words-list = "heretic,abliterated,mmproj,gguf,llama,summar,ist"
+skip = "Start.ps1,*.zip,images"

@@ -1,8 +1,7 @@
+import re
 from hashlib import sha256
 from pathlib import Path
-import re
 from unittest import TestCase
-
 
 ROOT = Path(__file__).resolve().parents[1]
 

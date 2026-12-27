@@ -1,0 +1,6 @@
+{
+  "include": ["llm_autotune_bot/menu.py", "llm_autotune_bot/runners.py", "llm_autotune_bot/cli_suite.py"],
+  "typeCheckingMode": "standard",
+  "pythonVersion": "3.10",
+  "reportMissingModuleSource": false
+}

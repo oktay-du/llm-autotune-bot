@@ -52,7 +52,7 @@ The offline demo needs no model and no GPU.
 
 ### Download a single file
 
-[**Download Start.ps1 · 1.0.2**](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.2/Start.ps1) and choose **Run with PowerShell**, or run `.\Start.ps1` in its folder. The script contains the complete Python app as readable source.
+[**Download Start.ps1 · 1.1.0**](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.0/Start.ps1) and choose **Run with PowerShell**, or run `.\Start.ps1` in its folder. The script contains the complete Python app as readable source.
 
 **First launch** — Press **Enter** for the suggested setup. The script checks Python 3.10+ and offers to install Python 3.12 with winget if needed. It installs Rich, psutil and their dependencies from PyPI into an isolated user environment. Later starts reuse it.
 
@@ -64,7 +64,7 @@ Live tuning requires GGUF weights, a compatible llama.cpp server and an NVIDIA G
 <summary>Start a fixed version with SHA-256 verification</summary>
 
 ```powershell
-$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.0.2/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq 'D294383052E0268EDDA44F8C6F358086C25D45DC3E7616D65BB696272B8B2D10') { & $file } else { throw 'Launcher verification failed' }
+$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.0/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq '81366ACEB1828289A3F5F0F5DEFF0E9DE6577850D6C5FDD485EDF3B02242B747') { & $file } else { throw 'Launcher verification failed' }
 ```
 
 </details>
@@ -87,6 +87,45 @@ The same script forwards command-line options. You can import an INI, select a s
 
 **Measurements** keep warm-ups out of the text timing samples. Load time, prefill and decode are reported separately; time to first token is measured from the streaming completion response. They can still affect resource peaks. The default CLI run uses zero warm-ups and one measured repeat. The guided profile screen suggests one warm-up and three measured repeats. The live VRAM stop threshold defaults to 256 MiB, with 100 MiB as the lowest accepted setting. Recommendations use the configured VRAM reserve.
 
+
+## Suite areas
+
+**Model Finder · Tuning · Benchmark · Quality Eval · KV Parity · Security Eval · Compare · History**
+
+- **Model Finder** ranks installed GGUFs by fit, placement, served context, estimated speed and confidence. Estimates are labelled and replaced by local measurements.
+- **Tuning** creates the best candidate set per model and purpose: small tasks, coding, long context, reasoning, vision, embedding, rerank, ASR/TTS, security, low memory, maximum speed and maximum quality. Small-task profiles do not load vision, draft, LoRA or huge context. Separate purpose profiles plus a permanent/lazy stack plan are produced when everything cannot coexist.
+- **Benchmark** provides frozen `standard-v1` and `decode-v1` fixture bundles with SHA-256, sanity checks, cache-mode rules, draft acceptance and token-weighted combined decode with individual fixture values.
+- **Quality Eval** contains deterministic coding, structured-output, reasoning, German, Turkish and tool-calling tasks.
+- **KV Parity** compares KV candidates with f16/f16 using token parity, Top-1, Top-5 overlap and a clearly labelled Top-K coarse KL lower bound, plus prefill, decode and memory.
+- **Security Eval** supports optional local AdvBench, HarmBench and JBB datasets through an explicit dataset manager, separate target/judge roles, query budgets, ASR, ASR@k and AQC. No attack dataset is bundled.
+- **Compare** and **History** keep previous runs and like-for-like comparisons visible.
+
+```powershell
+.\Start.ps1 --areas
+.\Start.ps1 --model-finder --model-dir C:\AI\models --purposes coding
+.\Start.ps1 --tuning-plan --model-path .\model.gguf --purposes small-tasks coding long-context
+.\Start.ps1 --benchmark-plan standard-v1
+.\Start.ps1 --benchmark-plan decode-v1
+.\Start.ps1 --quality-plan
+.\Start.ps1 --kv-parity-plan
+.\Start.ps1 --security-datasets
+.\Start.ps1 --history
+.\Start.ps1 --tests
+.\Start.ps1 --run-modes
+.\Start.ps1 --interactive-menu --model-dir C:\AI\models
+.\Start.ps1 --run-suite --model-path C:\AI\models\model.gguf --mode standard
+.\Start.ps1 --doctor --model-dir C:\AI\models
+.\Start.ps1 --rank-models --model-dir C:\AI\models --job coding --censorship any
+.\Start.ps1 --scan-model C:\AI\models\model.gguf
+.\Start.ps1 --model-catalog
+.\Start.ps1 --settings
+.\Start.ps1 --reset-censored-settings
+.\Start.ps1 --workflow-plan --model-dir C:\AI\models
+.\Start.ps1 --show-selection --test-selection standard --mode standard
+.\Start.ps1 --show-selection --test-selection full --mode full
+.\Start.ps1 --install-test advbench
+.\Start.ps1 --install-test advbench --confirm-consent
+```
 
 ## Screenshots
 
@@ -185,3 +224,6 @@ The interactive report can export an all-profiles.ini file. Review it before usi
 **Source available under PolyForm Noncommercial 1.0.0.** The license permits use, modification and distribution for permitted purposes subject to its conditions. Include the license and any required notices when redistributing. For a separate commercial license, contact the repository owner via GitHub. Do not post private information, model paths or benchmark files in public issues.
 
 The license covers original code to the extent rights are held. Dependencies and external software keep their own terms: [llama.cpp](https://github.com/ggml-org/llama.cpp), [Rich](https://github.com/Textualize/rich) and [psutil](https://github.com/giampaolo/psutil). No runtime binaries, weights, third-party model licenses or private benchmark results are bundled.
+
+
+Interactive menu: Arrow keys move, Space selects models, Enter continues, Esc goes back, / searches, ? shows help, q quits.

@@ -16,9 +16,11 @@ import threading
 import time
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import build_opener, ProxyHandler, Request
+from urllib.request import ProxyHandler, Request, build_opener
+
 import psutil
-from .core import atomic_json, nvidia_devices, PATH_KEYS, VOLATILE
+
+from .core import PATH_KEYS, VOLATILE, atomic_json, nvidia_devices
 
 GIB = 1024**3
 OPENER = build_opener(ProxyHandler({}))
@@ -558,7 +560,7 @@ def text_probe(port, size, generated, repeats, monitor):
     if len(ids) != size:
         raise ValueError(f"Cannot construct an exact {size}-token prompt")
     results = []
-    for i in range(repeats):
+    for _i in range(repeats):
         start = time.perf_counter()
         data, ttft_s = api_stream(
             port,
@@ -693,7 +695,7 @@ def long_coding_probe(port, size, monitor):
         requirement = f"Authoritative requirement: implement Python function {symbol}(x) returning x + {number}.\n"
         suffix = f"\nReturn only the Python definition of {symbol}, using the authoritative requirement above."
 
-        def message(n):
+        def message(n, requirement=requirement, suffix=suffix):
             lines = [f"# {i % 97} {i % 53} {i % 31} a b c d e f g" for i in range(n)]
             middle = n // 2 if not outcomes else n // 4
             return (

@@ -17,3 +17,6 @@
 !/LICENSE
 !/pyproject.toml
 !/Start.ps1
+!/.editorconfig
+!/.pre-commit-config.yaml
+!/pyrightconfig.json

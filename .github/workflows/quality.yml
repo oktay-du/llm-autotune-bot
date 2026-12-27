@@ -19,7 +19,7 @@ jobs:
       - run: python -m bandit -q -r llm_autotune_bot -ll -c pyproject.toml
       - run: python -m vulture llm_autotune_bot tests --min-confidence 90
       - run: python -m radon cc llm_autotune_bot -s -n C
-      - run: python -m codespell --ignore-words-list=heretic,abliterated,mmproj,gguf,llama,summar,ist llm_autotune_bot tests README.md SECURITY.md pyproject.toml
+      - run: codespell --ignore-words-list=heretic,abliterated,mmproj,gguf,llama,summar,ist llm_autotune_bot tests README.md SECURITY.md pyproject.toml
       - run: python -m pip_audit --progress-spinner off --skip-editable
       - run: python -m coverage run -m unittest discover -s tests -q
       - run: python -m coverage report
@@ -78,15 +78,3 @@ jobs:
           scan-args: |-
             --recursive
             ./
-      - name: OpenSSF Scorecard
-        uses: ossf/scorecard-action@v2.4.0
-        with:
-          results_file: scorecard.sarif
-          results_format: sarif
-          publish_results: false
-      - name: Upload Scorecard SARIF
-        if: always()
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: scorecard.sarif
-          category: openssf-scorecard

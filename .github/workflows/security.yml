@@ -26,6 +26,7 @@ jobs:
           fail-on-severity: high
 
   scan:
+    if: vars.ENABLE_LICENSED_CODEQL == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

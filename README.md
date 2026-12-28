@@ -2,7 +2,7 @@
 
 **Get more out of every local model.** Auto-tune your GGUF models for speed and memory use. Find compatible models on Hugging Face, download them and launch a tested configuration in the same app.
 
-[Download for Windows x64 · v1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/llm-1.1.8-Matrix-Updater-1.4.3-win-x64.exe) · [Project website](https://oktay-du.github.io/DNA-Workbench-Suite/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.8) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/SHA256SUMS.txt)
+[Download for Windows x64 · v1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/llm-1.1.8-Updater-1.1.8-win-x64.exe) · [Project website](https://oktay-du.github.io/DNA-Workbench-Suite/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.8) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/SHA256SUMS.txt)
 
 ![LLM Autotune Bot desktop tour showing model studio, hugging face search, benchmark & tuning, settings](docs/images/llm-tour.gif)
 

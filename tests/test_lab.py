@@ -81,6 +81,12 @@ class LabTests(unittest.TestCase):
                 lab.launch(run_id, port)
             spawn.assert_not_called()
 
+    def write_report(self, label):
+        self.report.write_text(HEADER + label)
+        # Windows filesystems and the process clock can differ by a tick.
+        stamp = int(gpu_state.time.time()) - 1
+        os.utime(self.report, (stamp, stamp))
+
     def test_evidence(self):
         (self.path / "loader.log").write_text("FINAL OK")
         (self.path / "tx.ini").write_text("example")
@@ -91,12 +97,9 @@ class LabTests(unittest.TestCase):
             ("LOCKED", "locked"),
             ("INCONCLUSIVE", "unknown"),
         ]:
-            self.report.write_text(HEADER + label)
-            # Windows filesystems and the process clock can differ by a tick.
-            stamp = int(gpu_state.time.time()) - 1
-            os.utime(self.report, (stamp, stamp))
+            self.write_report(label)
             self.assertEqual(gpu_state.scan()["tensor"]["state"], state)
-        self.report.write_text(HEADER + "UNLOCKED")
+        self.write_report("UNLOCKED")
         with patch.object(gpu_state, "last_resume", return_value=self.report.stat().st_mtime + 1):
             self.assertEqual(gpu_state.scan()["tensor"]["state"], "unknown")
         os.utime(self.report, (1, 1))
@@ -116,10 +119,11 @@ class LabTests(unittest.TestCase):
             patch.object(lab.runtime, "measure", side_effect=fake_measure),
             patch.object(lab.runtime, "exclusive"),
         ):
-            self.report.write_text(HEADER + "NOT_UNLOCKED")
+            self.write_report("NOT_UNLOCKED")
             a = lab.run("model.gguf")
-            self.report.write_text(HEADER + "UNLOCKED")
+            self.write_report("UNLOCKED")
             b = lab.run("model.gguf")
+            self.assertEqual((a["tensor"]["state"], b["tensor"]["state"]), ("locked", "unlocked"))
             self.assertTrue(a["llama"]["winner"])
             result = lab.compare(a["run"], b["run"])
             self.assertEqual(result["deltas"][1]["change_pct"], 25)

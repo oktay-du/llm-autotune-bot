@@ -146,16 +146,20 @@ def load_settings(path):
     path = Path(path)
     if not path.is_file():
         return {"schema": 1, "model_censorship": {}}
-    data = json.loads(path.read_text("utf8"))
+    data = json.loads(path.read_text("utf-8-sig"))
+    if not isinstance(data, dict) or type(data.get("schema", 1)) is not int or data.get("schema", 1) != 1:
+        raise ValueError("Unknown settings schema. Preserve the file for migration.")
+    if not isinstance(data.get("model_censorship", {}), dict):
+        raise ValueError("Invalid model settings. Preserve the file for review.")
     data.setdefault("schema", 1)
     data.setdefault("model_censorship", {})
     return data
 
 
 def save_settings(path, settings):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", "utf8")
+    from .core import atomic_json
+
+    atomic_json(path, settings)
     return settings
 
 

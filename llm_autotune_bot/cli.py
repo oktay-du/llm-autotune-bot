@@ -580,9 +580,15 @@ def run_plan(exe, snapshot, plan, output, refine=0):
             None,
         )
         gpu = select_gpu(snapshot, plan["settings"].get("gpu_index", 0), expected_uuid=expected)
-        device = "CUDA0"
+        device = f"CUDA{gpu['index']}"
+    from .gpu_state import scan
+
+    tensor = scan(gpu["index"])["tensor"] if gpu else {"state":"unknown"}
+    snapshot = dict(snapshot, tensor=tensor)
     settings = plan["settings"]
     state = snapshot["state"]
+    if tensor["state"] in ("locked", "unlocked"):
+        state += " / tensor-" + tensor["state"]
     role = plan["model"]["role"]
     model_id = plan["model_id"]
     out = Path(output)
@@ -676,6 +682,7 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                     )
                     result["previous_attempt_error"] = first_error
                     result["attempt"] = 2
+                result["tensor_state"] = tensor["state"]
                 result = review_result(result, settings.get("vision_expected"))
                 results.append(result)
                 realized.append(candidate)
@@ -687,6 +694,7 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                     "system RAM reserve reached",
                     "pagefile growth exceeded 512 MiB",
                     "GPU temperature limit reached",
+                    "GPU power limit reached or telemetry unavailable",
                     "VRAM reserve reached",
                     "VRAM telemetry unavailable",
                     "GPU already occupied, release existing work first",
@@ -797,6 +805,7 @@ def run_plan(exe, snapshot, plan, output, refine=0):
     atomic_json(
         out / "summary.json",
         {
+            "tensor": tensor,
             "completed": len(results),
             "successful": sum(r["status"] == "success" for r in results),
             "safety_error": safety_error,
@@ -1517,7 +1526,7 @@ def main():
     ap.add_argument("--run-tuning", action="store_true", help="Run live purpose tuning for --model-path")
     ap.add_argument("--run-benchmark", action="store_true", help="Run baseline vs tuned benchmark")
     ap.add_argument("--run-quality", action="store_true", help="Run quality eval against --target-port")
-    ap.add_argument("--run-kv-parity", action="store_true", help="Run KV parity against --target-port")
+    ap.add_argument("--run-kv-parity", action="store_true", help="Run KV parity with --model-path and verified cache configurations")
     ap.add_argument("--run-security", action="store_true", help="Run security eval from --safety-dataset against --target-port")
     ap.add_argument("--run-suite", action="store_true", help="Run tuning then benchmark")
     ap.add_argument("--interactive-menu", action="store_true", help="Interactive start menu")
@@ -1544,7 +1553,7 @@ def main():
             ("--quick-test", args.quick_test),
             ("--all", args.all),
             ("--replay", bool(args.replay)),
-            ("--model-id/--model-path/--base-profile", bool((args.model_id or args.model_path or args.base_profile) and not (args.run_tuning or args.run_benchmark or args.run_suite))),
+            ("--model-id/--model-path/--base-profile", bool((args.model_id or args.model_path or args.base_profile) and not (args.run_tuning or args.run_benchmark or args.run_suite or args.run_kv_parity or args.tuning_plan))),
             ("suite mode", bool(args.areas or args.model_finder or args.tuning_plan or args.benchmark_plan or args.quality_plan or args.kv_parity_plan or args.security_datasets or args.download_dataset or args.safety_dataset or args.history or args.tests or args.install_test or args.run_modes or args.show_selection or args.menu or args.workflow_plan or args.rank_models or args.settings or args.set_model_censorship or args.reset_censored_settings or args.scan_model or args.model_catalog or args.run_tuning or args.run_benchmark or args.run_quality or args.run_kv_parity or args.run_security or args.run_suite or args.interactive_menu or args.doctor or args.settings_menu or args.compare_reports or args.history_report)),
         )
         if enabled
@@ -1606,11 +1615,15 @@ def main():
         inventory = discover(roots)
         if args.model_finder:
             rows = suite.recommend_models(inventory, snapshot, purpose=args.purposes[0], limit=args.max_candidates)
+            from .gpu_state import guidance
+
+            tensor = guidance(args.gpu_index)
             path = Path(args.output) / "model-finder.json"
-            atomic_json(path, {"schema": 1, "kind": "model-finder", "purpose": args.purposes[0], "hardware": snapshot, "recommendations": rows})
+            atomic_json(path, {"schema": 1, "kind": "model-finder", "purpose": args.purposes[0], "hardware": snapshot, "tensor": tensor, "recommendations": rows})
             if args.json:
-                CONSOLE.print_json(data={"path": str(path), "recommendations": rows})
+                CONSOLE.print_json(data={"path": str(path), "tensor": tensor, "recommendations": rows})
             else:
+                CONSOLE.print("Tensor A/B ·", tensor["state"], tensor["project_references"][0], "· review device evidence with gpu.releases")
                 table = Table(title=f"Model Finder · {args.purposes[0]}", border_style="bright_green", header_style="bold bright_green")
                 for column in ("Fit", "Model", "Folder", "Mode", "Ctx", "Decode", "Confidence", "Score"):
                     table.add_column(column)

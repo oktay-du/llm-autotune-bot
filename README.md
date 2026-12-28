@@ -1,19 +1,62 @@
 # LLM Autotune Bot
 
-**Find a llama.cpp profile that fits your hardware and your workload.**
+**Find the right model for your GPU.** Search Hugging Face or your local GGUF library, measure real workloads and start a local llama.cpp server with a tested profile.
 
-LLM Autotune Bot is a local terminal application for GGUF users. It builds a short list of settings, starts one local model server at a time and measures actual inference. It keeps prompt processing, generation speed, load time and correctness separate so a fast but inaccurate configuration stays visible.
+[Download for Windows x64 · v1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/llm-1.1.8-Matrix-Updater-1.4.3-win-x64.exe) · [Project website](https://oktay-du.github.io/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.8) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/SHA256SUMS.txt)
 
-[![Security and release checks](https://github.com/oktay-du/llm-autotune-bot/actions/workflows/security.yml/badge.svg)](https://github.com/oktay-du/llm-autotune-bot/actions/workflows/security.yml)
-[![Latest release](https://img.shields.io/github/v/release/oktay-du/llm-autotune-bot)](https://github.com/oktay-du/llm-autotune-bot/releases/latest)
-[![Windows](https://img.shields.io/badge/platform-Windows-0078D4)](#requirements)
-[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
+![LLM Autotune Bot desktop tour showing model studio, hugging face search, benchmark & tuning, settings](docs/images/llm-tour.gif)
 
-[Quick start](#quick-start) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [Screenshots](#screenshots) · [Advanced options](#advanced-powershell-options) · [Privacy](#local-files-and-privacy) · [License](#license-and-commercial-use)
+[Still screenshots](#desktop-gallery) · [Feature inventory](FEATURES.md) · [CLI and MCP](APP_CONTROL.md) · [License](LICENSE)
 
-### Live benchmark
+## Install or update
 
-![Matrix animation above live throughput and memory figures](images/matrix.gif)
+1. Download the **Windows x64 updater** above. It supports a new installation and an update. Python is included for setup.
+2. Close the running app, review the destination and choose whether to create desktop and Start menu shortcuts. The standalone installer uses German prompts.
+3. Open **LLM Autotune Bot.exe**. Under **Settings → General → Language**, choose English, Deutsch, Türkçe or العربية. Arabic uses a right-to-left layout. The language is saved locally.
+
+Use **Settings → Update** to check for a newer release online. The Matrix effect, reduced motion, contrast and text size are configurable. Technical logs and system dialogs can use their original language.
+
+The studio opens in a local browser window. Online searches send your query to Hugging Face. Release checks contact GitHub. Keep the local session address private.
+
+## What's new in 1.1.8
+
+- **Choose a model.** Search by task and memory budget. Check the repository, file, license and estimated fit before downloading. A fit estimate is provisional until you run the model.
+- **Inspect the GPU.** Review VRAM, driver information, PCI compatibility and release evidence. A USB file is a hint. A fresh diagnostic verdict is required to classify Tensor state.
+- **Measure performance.** Compare prompt processing and token generation separately. Select a trusted llama-server and GGUF. Optional CUDA math and a reviewed ComfyUI workflow have separate prerequisites.
+- **Compare like with like.** Match the model, GPU, driver, workload and profile. Locked, unlocked and unknown runs stay separate. No patch or driver is installed.
+- **Review a configuration.** Inspect history and recommendations before launching a server. Measure draft models, vision projectors and selected adapters as separate configurations.
+- **Check the runtime.** Inspect available Python environments and CUDA support before starting optional tests. The Windows app includes its own runtime. Model weights and llama.cpp are separate.
+
+## Desktop gallery
+
+Model studio | Hugging Face search
+--- | ---
+[![Model studio](docs/images/llm-home.png)](docs/images/llm-home.png) | [![Hugging Face search](docs/images/llm-hub.png)](docs/images/llm-hub.png)
+
+Benchmark & tuning | Settings
+--- | ---
+[![Benchmark & tuning](docs/images/llm-bench.png)](docs/images/llm-bench.png) | [![Settings](docs/images/llm-setup.png)](docs/images/llm-setup.png)
+
+## Automation
+
+```powershell
+& ".\LLM Autotune Bot.exe" --cli commands
+& ".\LLM Autotune Bot.exe" --cli schema benchmark.run
+& ".\LLM Autotune Bot.exe" --cli mcp
+```
+
+Start MCP from a client that supports stdio. Review each schema and required permissions before executing a tool.
+
+## PowerShell quick start
+
+[Download Start.ps1 · 1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/Start.ps1) for the script entry point. Check the digest before launching. The desktop installer above is the simplest way to get the complete app.
+
+For builds from this checkout, the SHA-256 of [Start.ps1](Start.ps1) is `72C4F15BC50C22D661CE0D639B5DE33744A4E967AE036FE000BCE5E062F4AF24`.
+
+```powershell
+Get-FileHash .\Start.ps1 -Algorithm SHA256
+.\Start.ps1
+```
 
 ## Why use it
 
@@ -39,35 +82,12 @@ Use `--plan-only` whenever you want to inspect the candidates before any model w
 ## Requirements
 
 - Windows with PowerShell for the one-file release.
-- Python 3.10 or newer; the launcher can offer Python 3.12 through winget when no suitable Python is found.
+- For the script path, Python 3.10 or newer. The launcher can offer Python 3.12 through winget when no suitable Python is found.
 - A trusted, compatible `llama-server.exe` from llama.cpp.
 - Your own GGUF model weights.
 - An NVIDIA GPU with CUDA telemetry for the full live-tuning experience.
 
 The offline demo needs no model and no GPU.
-
-## Quick Start
-
-**One file. No administrator rights required.** Download the fixed release file, verify it below if desired, and run it in PowerShell.
-
-### Download a single file
-
-[**Download Start.ps1 · 1.1.1**](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.1/Start.ps1) and choose **Run with PowerShell**, or run `.\Start.ps1` in its folder. The script contains the complete Python app as readable source.
-
-**First launch** — Press **Enter** for the suggested setup. The script checks Python 3.10+ and offers to install Python 3.12 with winget if needed. It installs Rich, psutil and their dependencies from PyPI into an isolated user environment. Later starts reuse it.
-
-**Choose a mode** — Press **D** for a demo or **Enter** for guided setup. Confirm a trusted `llama-server.exe` or paste its path. Enter without a detected server opens the demo. Choose your GGUF folder and use the on-screen controls to select models. Option **9** runs a short test.
-
-Live tuning requires GGUF weights, a compatible llama.cpp server and an NVIDIA GPU with CUDA telemetry.
-
-<details>
-<summary>Start a fixed version with SHA-256 verification</summary>
-
-```powershell
-$file = Join-Path $env:TEMP "$([guid]::NewGuid()).ps1"; Invoke-WebRequest -UseBasicParsing 'https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.1/Start.ps1' -OutFile $file; if ((Get-FileHash $file).Hash -eq '58D9789537C5F3378171C021AE57351920B3B98EA6DC4514CE2B00370DE23426') { & $file } else { throw 'Launcher verification failed' }
-```
-
-</details>
 
 ## Advanced PowerShell options
 
@@ -127,37 +147,12 @@ The same script forwards command-line options. You can import an INI, select a s
 .\Start.ps1 --install-test advbench --confirm-consent
 ```
 
-## Screenshots
-
-### Model selection
-
-Choose which discovered GGUF models to inspect or tune.
-
-![Choosing six of nine example models](images/models.png)
-
-### Ranked results
-
-Compare the best measured profiles, their settings and their memory headroom.
-
-![Three ranked profiles and their settings](images/results.png)
-
-<details>
-<summary>Profile explorer and side-by-side comparison</summary>
-
-![Example profiles](images/explorer.png)
-
-![Comparison of input speed, output speed and time](images/comparison.png)
-
-</details>
-
-All screens use fictional models and simulated measurements. The offline demo displays the explorer and comparison without loading a model.
-
 <details>
 <summary>Advanced Python setup and CLI examples</summary>
 
 ### Try the interface
 
-Install Python 3.10+ and run these commands from a source checkout or source archive; the single-file release contains only Start.ps1. No model or GPU is needed for the demo. The main test target is Windows with an NVIDIA GPU and a CUDA-enabled llama.cpp build.
+Install Python 3.10+ and run these commands from a source checkout or source archive; the script bundles the Python sources. No model or GPU is needed for the demo. The main test target is Windows with an NVIDIA GPU and a CUDA-enabled llama.cpp build.
 
 ```powershell
 python -m venv .venv
@@ -227,3 +222,41 @@ The license covers original code to the extent rights are held. Dependencies and
 
 
 Interactive menu: Arrow keys move, Space selects models, Enter continues, Esc goes back, / searches, ? shows help, q quits.
+
+## Model laboratory and local automation (source checkout)
+
+On Windows open Start.ps1 or run `python -m llm_autotune_bot studio`. The studio opens in the default browser on a random loopback port. Keep the private session link local. Choose a model folder under Einrichtung and select a trusted llama-server executable for text tests. PyTorch with CUDA is optional for matrix measurements. Close with Beenden. Existing published releases can differ from this checkout.
+
+1. **Local** lists local files. **Hugging Face** performs a public online search. It sends the query, fetches metadata and estimates placement from RAM, GPU memory and file size. It does not send hardware identifiers. Check role, context, license and publisher. Estimates are approximate, especially without architecture metadata. Single-file public GGUF downloads require an immutable revision, expected size and SHA-256. No repository code is executed. A hard-link capable destination such as NTFS is required.
+2. **GPU scan** reads NVIDIA telemetry and optional evidence. **Release evidence** checks recent stable and preview releases from a curated catalog, including [nv-uefi-unlocker](https://github.com/physicsdolphin/nv-uefi-unlocker/releases). For nv-uefi-unlocker the tagged compatibility table is checked for device IDs, evidence level and hybrid-mode notes. Other projects rely on release notes and README mentions. Set `LLM_PROJECT_ROOTS` to a semicolon-separated list of folders on Windows to check names one level deep. An ID or model mention can occur in an unsupported list. Review the exact tagged source. No patch, EFI image, driver or diagnostic is downloaded for execution. WSL uses the Windows host path for comparisons.
+3. **Benchmark** measures a trusted text GGUF on one CUDA GPU. A trial uses one warm-up, three 512-token input and 128-token output samples, cache and quality checks. Increase rounds for profile search. The fastest median decode with all required checks passed can produce measured.ini. **Launch** verifies the matching server and model digests and device before starting the winner at 127.0.0.1. This is an explicit local process, not a system service. Only use on a trusted single-user host. Stop the reported PID before the next benchmark.
+4. **Compare** writes one pair JSON with the original records and per-workload deltas. A positive change means a larger value. For latency and elapsed seconds lower is better. Timings describe observations, not a guaranteed benefit. Re-run after changing models, driver, device, add-ons or power settings.
+
+### Measurement protocol
+
+Set `LLM_SSDIAG_REPORT` to an existing read-only text report containing a matching GPU PCI and BDF line followed by a single explicit VERDICT. The report must be from the current boot and at most five minutes old at admission. Modification time is a freshness heuristic, not authenticity. Generate new evidence after sleep or GPU reset. The bot never executes removable-media programs. It can detect a removable volume labelled NVUNLOCK on Windows or read a configured `LLM_USB_ROOT`. It records hashes of selected boot artifacts, counts FINAL records and looks for ssdiag.txt. Project names are hints only. Raw logs are not copied. An optional project argument records operator attribution separately.
+
+`LLM_MAX_C` lowers the 84 °C ceiling. `LLM_MAX_W` sets an optional positive per-sample watt ceiling and fails closed if the power reading is absent. This monitoring is not a hardware limit. The bot does not terminate an external ComfyUI process or cancel other people's queued work.
+
+- Optional `gemm` requires a separately provisioned compatible CUDA PyTorch environment with GPU UUID access and torch.mm FP32 out_dtype support. Use that Python environment directly. The standalone installer does not add PyTorch. The matrix test requests FP16, BF16, TF32 and FP32 with 4096-square inputs, two warmups and five samples. BF16 may be unsupported. An allowed TF32 path is not proof of a specific kernel.
+- Optional `image` uses the trusted ComfyUI server at 127.0.0.1:8188. Point `LLM_COMFY_WORKFLOW` to a reviewed API-format graph built from CheckpointLoaderSimple, CLIPTextEncode, EmptyLatentImage, one KSampler, VAEDecode and PreviewImage. Use a local safetensors checkpoint. The seed is fixed to 42. Cached KSampler results are rejected. Use identical checkpoint bytes, ComfyUI configuration and cache state for both runs. The graph hash alone cannot verify the external weight files.
+- Optional `draft`, `mmproj` and `lora` paths are relative to the model directory. A combined trial is measured alongside the base. When both qualify, addon_effect reports percentage changes, peak VRAM difference and draft acceptance when available. Menu 8 shows recommendations for a measured model. A projector loading test is not an image-quality score. Choose a compatible local adapter explicitly. The benchmark binds its results to the selected file digest.
+
+### Command contract
+
+Run `python -m llm_autotune_bot commands`, `schema benchmark.run`, `mcp-config`, `json` or `mcp` with the same module prefix. The JSON line protocol supports commands.list, commands.schema and command.execute. The MCP stdio server supports initialize, tools/list and tools/call. No process listens on a control port. Keep stdout reserved for protocol messages. Write, benchmark and launch commands require confirm=true. For MCP and JSON-RPC the operator must separately allow each such command in the comma-separated `LLM_ALLOW` environment variable. The middleware cannot request its own permissions. Read-only online commands perform outbound metadata requests. The UI stack belongs to the current control session.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"llm_models__search","arguments":{"query":"Qwen3-0.6B","purpose":"coding"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"llm_gpu__scan","arguments":{}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"llm_benchmark__run","arguments":{"model":"demo.gguf","rounds":4,"confirm":true}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"llm_ui__back","arguments":{}}}
+```
+
+Use the schema of models.download with the selected repo, revision, filename and sha256. The path returned by the download can be used with benchmark.run. Use benchmark.list, benchmark.read and benchmark.compare for complete measurements. models.recommend lists matching measured profiles separately by Tensor state. models.launch starts the winning profile of a specific run. Unknown results do not participate in locked/unlocked comparisons.
+
+## Common app control v1
+
+Use `capabilities` to discover portable commands and `schema` for their arguments.
+Use `mcp-config --namespaced` when combining several servers in one client.
+[CLI and MCP reference, local model configuration and error codes](APP_CONTROL.md).

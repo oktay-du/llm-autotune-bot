@@ -46,6 +46,21 @@ SUPPORTED = {
 
 
 class SuiteTests(unittest.TestCase):
+    def test_update_keeps_custom_settings_and_refuses_future_schema(self):
+        from llm_autotune_bot import catalog
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            path.write_text('{"extra":"Ö","server":"custom"}', "utf-8-sig")
+            catalog.set_model_censorship(path, "fixture", "censored")
+            self.assertEqual(catalog.load_settings(path)["extra"], "Ö")
+            self.assertEqual(catalog.load_settings(path)["server"], "custom")
+            for raw in ('{"schema":2}', '{"model_censorship":[]}', '{"schema":true}'):
+                path.write_text(raw, "utf8")
+                with self.assertRaises(ValueError):
+                    catalog.reset_censorship_settings(path)
+                self.assertEqual(path.read_text("utf8"), raw)
+
     def test_fit_and_recommendation_are_estimates(self):
         fit = suite.fit_model(MODEL, HARDWARE, context=8192)
         self.assertIn(fit["fit"], ("perfect", "good", "marginal"))

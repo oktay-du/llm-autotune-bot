@@ -1,0 +1,42 @@
+{
+  "go.tar.gz": {
+    "url": "https://go.dev/dl/go1.24.5.linux-amd64.tar.gz",
+    "sha256": "10ad9e86233e74c0f6590fe5426895de6bf388964210eac34a6d83f38918ecdc"
+  },
+  "python.zip": {
+    "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+    "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+  },
+  "wheels/markdown_it_py-4.4.0-py3-none-any.whl": {
+    "url": "https://pypi.org/pypi/markdown_it_py/4.4.0/json",
+    "sha256": "54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad"
+  },
+  "wheels/mdurl-0.1.2-py3-none-any.whl": {
+    "url": "https://pypi.org/pypi/mdurl/0.1.2/json",
+    "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8"
+  },
+  "wheels/psutil-7.2.2-cp37-abi3-win_amd64.whl": {
+    "url": "https://pypi.org/pypi/psutil/7.2.2/json",
+    "sha256": "eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988"
+  },
+  "wheels/pygments-2.21.1-py3-none-any.whl": {
+    "url": "https://pypi.org/pypi/pygments/2.21.1/json",
+    "sha256": "25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6"
+  },
+  "wheels/rich-15.0.0-py3-none-any.whl": {
+    "url": "https://pypi.org/pypi/rich/15.0.0/json",
+    "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb"
+  },
+  "wheels/cffi-2.1.1-cp312-cp312-win_amd64.whl": {
+    "url": "https://pypi.org/pypi/cffi/2.1.1/json",
+    "sha256": "f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a"
+  },
+  "wheels/cryptography-51.0.1-cp311-abi3-win_amd64.whl": {
+    "url": "https://pypi.org/pypi/cryptography/51.0.1/json",
+    "sha256": "4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854"
+  },
+  "wheels/pycparser-3.12-py3-none-any.whl": {
+    "url": "https://pypi.org/pypi/pycparser/3.12/json",
+    "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e"
+  }
+}

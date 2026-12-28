@@ -58,6 +58,8 @@ def compare_files(console, base, candidate):
     compared = 0
     for key in old.keys() & new.keys():
         x, y = old[key], new[key]
+        if x.get("tensor_state","unknown") != y.get("tensor_state","unknown"):
+            raise ValueError("Different Tensor states. Use benchmark.compare for matched lab runs.")
         if x.get("status") != "success" or y.get("status") != "success":
             continue
         if x.get("warmups", 0) != y.get("warmups", 0):

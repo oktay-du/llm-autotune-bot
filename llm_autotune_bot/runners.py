@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import statistics
 import time
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,13 @@ def _decode_score(result: Any) -> Any:
             if isinstance(row.get(key), (int, float)):
                 values.append(float(row[key]))
                 break
-    return max(values) if values else 0.0
+    return statistics.median(values) if values else 0.0
+
+
+def eligible(row: Any) -> bool:
+    return (row.get("status") in ("success","passed","ok","complete")
+            and all(test.get("correct") is True for test in row.get("quality", []))
+            and _decode_score(row)>0)
 
 
 def run_tuning(model: Any, base_profile: Any, supported: Any, output: Any, purposes: Any, mode: Any = "standard", measure_fn: Any = None) -> Any:
@@ -46,7 +53,7 @@ def run_tuning(model: Any, base_profile: Any, supported: Any, output: Any, purpo
         for index, candidate in enumerate(candidates):
             result = measure_fn(candidate, output / "tuning" / purpose / f"{index:03d}")
             results.append(result)
-        viable = [row for row in results if row.get("status") in ("passed", "ok", "complete") or _decode_score(row) > 0]
+        viable = [row for row in results if eligible(row)]
         winner = max(viable, key=_decode_score) if viable else None
         if winner and mode != "minimal":
             # Adaptive refinement around the coarse winner: microbatch neighbours.
@@ -56,13 +63,13 @@ def run_tuning(model: Any, base_profile: Any, supported: Any, output: Any, purpo
                 candidate = {"label": f"{purpose}-refine-{ubatch}", "profile": profile}
                 refined = measure_fn(candidate, output / "tuning" / purpose / f"refine-{offset:03d}")
                 results.append(refined)
-                if _decode_score(refined) > _decode_score(winner):
+                if eligible(refined) and _decode_score(refined) > _decode_score(winner):
                     winner = refined
         winners[purpose] = winner.get("profile") if winner else None
         all_results[purpose] = results
-    report = {"kind": "tuning", "mode": mode, "model": model.get("filename") or model.get("name"), "winners": winners, "results": all_results, "stack": plan["stack"]}
+    report = {"kind": "tuning", "tensor_state":model.get("tensor_state","unknown"),"gpu_uuid":model.get("gpu_uuid"), "mode": mode, "model": model.get("filename") or model.get("name"), "winners": winners, "results": all_results, "stack": plan["stack"]}
     _write_json(output / "tuning-result.json", report)
-    _write_json(output / "tuning-profiles.json", {"model": report["model"], "profiles": winners})
+    _write_json(output / "tuning-profiles.json", {"model": report["model"], "profiles": winners, "tensor_state":report["tensor_state"],"gpu_uuid":report["gpu_uuid"]})
     return report
 
 
@@ -73,20 +80,26 @@ def run_benchmark(model: Any, baseline_profile: Any, tuned_profiles: Any, output
     chosen = suite.apply_toggles(suite.selection_preset(selection), {})
     estimate = suite.estimate_selection(chosen["selected"], length=length)
     rows = []
-    for purpose, tuned in (tuned_profiles or {}).items():
+    for purpose, tuned in (tuned_profiles or {"default": None}).items():
         for label, profile in (("baseline", baseline_profile), ("tuned", tuned)):
             if not profile:
                 rows.append({"purpose": purpose, "config": label, "status": "missing-profile"})
                 continue
-            candidate = {"label": f"{purpose}-{label}", "profile": profile}
+            candidate = {"label": f"{purpose}-{label}", "profile": profile, "evaluate_fixtures": True}
             result = measure_fn(candidate, Path(output) / "benchmark" / purpose / label)
             rows.append({"purpose": purpose, "config": label, "status": result.get("status"), "decode_tok_s": _decode_score(result), "result": result})
     fixtures = suite.benchmark_fixtures("standard-v1")
-    records = [
-        {"id": row["id"], "phase": row["phase"], "case": row.get("case_id", "request"), "status": "planned", "seed": row.get("seed", 42)}
-        for row in fixtures["requests"]
-    ]
-    report = {"kind": "benchmark", "selection": chosen["name"], "length": length, "eta": estimate["total"], "fixture_bundle": fixtures["protocol"], "fixture_sha256": fixtures["bundle_sha256"], "request_records": records, "rows": rows}
+    records = []
+    for trial in rows:
+        result = trial.get("result", {})
+        measured = {item["id"]: item for item in result.get("requests", [])}
+        for request in fixtures["requests"]:
+            record = measured.get(request["id"]) or dict(
+                id=request["id"], phase=request["phase"], case=request["case_id"], seed=request["seed"],
+                status="skipped", reason=trial["status"] if not eligible(result) else "measurement_unavailable")
+            records.append(dict(record, purpose=trial["purpose"], config=trial["config"]))
+    complete = bool(records) and all(r["status"] == "complete" for r in records) and all(eligible(r.get("result", {})) for r in rows)
+    report = {"kind": "benchmark", "model":model.get("path"),"tensor_state":model.get("tensor_state","unknown"),"gpu_uuid":model.get("gpu_uuid"), "selection": chosen["name"], "length": length, "eta": estimate["total"], "fixture_bundle": fixtures["protocol"], "fixture_sha256": fixtures["bundle_sha256"], "request_records": records, "complete":complete, "rows": rows}
     _write_json(Path(output) / "benchmark-result.json", report)
     lines = ["# Benchmark", "", f"Selection: {chosen['name']} · Length: {length} · ETA: {estimate['total']}", ""]
     for row in rows:
@@ -301,9 +314,14 @@ def finder_filter(models: Any, job: Any = "coding", censorship: Any = "any", set
 
 def compare_regression(base: Any, new: Any) -> Any:
     warnings = []
+    if any(base.get(k) != new.get(k) for k in ("tensor_state","gpu_uuid","model")):
+        raise ValueError("Different model, device or Tensor state. Use benchmark.compare for matched lab runs.")
     if base.get("kind") != new.get("kind"):
         warnings.append("Different report kinds; comparison is not like-for-like.")
     def best(report: Any) -> Any:
+        if report.get("complete") is False:
+            warnings.append("Incomplete benchmark. No winner selected.")
+            return None
         values = [row.get("decode_tok_s") or 0 for row in report.get("rows", [])]
         return max(values) if values else None
     base_best, new_best = best(base), best(new)

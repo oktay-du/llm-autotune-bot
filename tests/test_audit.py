@@ -38,6 +38,29 @@ def point(prompt, decode):
 
 
 class AuditTests(TestCase):
+    def test_missing_battery_sensor_during_monitoring(self):
+        with patch.object(runtime.psutil, "sensors_battery", side_effect=FileNotFoundError):
+            monitor = runtime.Monitor(None, minimum_ram=0)
+            self.assertEqual(monitor.battery_start, {"ac": None, "percent": None})
+            monitor.on_telemetry = lambda row: monitor.stop.set()
+            monitor.sample()
+            self.assertIsNone(monitor.failure)
+            self.assertIsNone(monitor.rows[0]["ac"])
+
+    def test_empty_windows_battery_details_keep_ac_guard(self):
+        sensor = Mock(power_plugged=False, percent=42)
+        with (
+            patch.object(runtime.psutil, "sensors_battery", return_value=sensor),
+            patch.object(runtime.os, "name", "nt"),
+            patch.object(runtime.subprocess, "check_output") as query,
+        ):
+            for raw in ("[]", "null", "[null]"):
+                query.return_value = raw
+                self.assertEqual(runtime.battery(), {"ac": False, "percent": 42})
+            with self.assertRaisesRegex(RuntimeError, "AC power disconnected"):
+                with runtime.Monitor(None):
+                    self.fail("A battery-only run must be refused")
+
     def test_monitor_exception_terminates_child(self):
         monitor = runtime.Monitor(None)
         monitor.child = Mock()

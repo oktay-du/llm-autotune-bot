@@ -604,7 +604,7 @@ def collect(catalog, directories):
                     if r["status"] == "success":
                         add(
                             plan["model_id"],
-                            hardware["state"],
+                            hardware["state"] + (" / tensor-" + r["tensor_state"] if r.get("tensor_state") in ("locked","unlocked") else ""),
                             r["profile"],
                             "live screening",
                             r,

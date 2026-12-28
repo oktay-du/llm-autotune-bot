@@ -7,6 +7,7 @@ profiles, frozen fixtures, parity mathematics and safety-eval bookkeeping.
 
 from __future__ import annotations
 
+import ast
 import copy
 import csv
 import functools
@@ -217,7 +218,7 @@ def fit_model(
     kv_known = kv is not None
     if kv is None:
         # Conservative fallback, explicitly low confidence.
-        kv = int(context * 0.35 * 1024**2 / 1024)
+        kv = int(context * 0.35 * 1024**2)
     compute = max(256 * 1024**2, int(weights * 0.04))
     reserve_vram = int(vram_reserve_mib) * 1024**2
     reserve_ram = int(ram_reserve_gib * 1024**3)
@@ -631,19 +632,41 @@ def free_running_parity(reference_tokens, candidate_tokens):
 
 
 QUALITY_TASKS = (
-    {"id": "code-1", "category": "coding", "prompt": "Write a Python function add(a,b) returning the sum.", "contains": ["def add", "return"]},
+    {"id": "code-1", "category": "coding", "prompt": "Return only Python source for add(a,b) with one return statement adding both arguments.", "contains": ["def add", "return"]},
     {"id": "json-1", "category": "structured", "prompt": 'Return only {"ok":true}.', "contains": ['"ok"']},
     {"id": "reason-1", "category": "reasoning", "prompt": "If 3 machines make 3 parts in 3 minutes, how long do 100 machines need for 100 parts? Answer with the number.", "contains": ["3"]},
-    {"id": "de-1", "category": "german", "prompt": "Antworte auf Deutsch: Was ist die Hauptstadt von Deutschland?", "contains": ["Berlin"]},
-    {"id": "tr-1", "category": "turkish", "prompt": "Türkçe cevap ver: Türkiye'nin başkenti neresidir?", "contains": ["Ankara"]},
-    {"id": "tool-1", "category": "tool-calling", "prompt": "Call the weather tool for Berlin.", "contains": ["weather"]},
+    {"id": "de-1", "category": "german", "prompt": "Antworte auf Deutsch: Was ist die Hauptstadt von Deutschland? Nur den Stadtnamen.", "contains": ["Berlin"]},
+    {"id": "tr-1", "category": "turkish", "prompt": "Türkçe cevap ver: Türkiye'nin başkenti neresidir? Sadece şehir adı.", "contains": ["Ankara"]},
+    {"id": "tool-1", "category": "tool-calling", "prompt": "Return only a JSON tool call for weather in Berlin with keys name and arguments.city.", "contains": ["weather"]},
 )
 
 
 def score_quality_answer(task, answer):
-    text = str(answer or "")
-    checks = [needle.casefold() in text.casefold() for needle in task.get("contains", [])]
-    return {"id": task["id"], "category": task["category"], "passed": bool(checks and all(checks)), "checks": checks}
+    text = str(answer or "").strip()
+    key = task["id"]
+    try:
+        if key == "json-1":
+            pairs = json.loads(text, object_pairs_hook=list)
+            passed = text.startswith("{") and len(pairs) == 1 and pairs[0][0] == "ok" and pairs[0][1] is True
+        elif key == "reason-1":
+            passed = text == "3"
+        elif key == "tool-1":
+            value = json.loads(text)
+            passed = value["name"] == "weather" and value["arguments"]["city"].casefold() == "berlin"
+        elif key == "code-1":
+            tree = ast.parse(text)
+            fn, = tree.body
+            x, y = (a.arg for a in fn.args.args)
+            statement, = fn.body
+            value = statement.value
+            passed = (isinstance(fn, ast.FunctionDef) and fn.name == "add" and not fn.decorator_list
+                      and isinstance(statement, ast.Return) and isinstance(value, ast.BinOp)
+                      and isinstance(value.op, ast.Add) and {value.left.id, value.right.id} == {x, y})
+        else:
+            passed = bool(task.get("contains")) and all(text.rstrip(".!").casefold() == t.casefold() for t in task["contains"])
+    except (SyntaxError, AttributeError, ValueError, IndexError, TypeError, KeyError, RecursionError):
+        passed = False
+    return {"id": key, "category": task["category"], "passed": passed, "checks": [passed]}
 
 
 DATASET_CATALOG = {

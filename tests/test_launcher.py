@@ -23,6 +23,8 @@ class LauncherTests(TestCase):
             path.name: normalized(path)
             for path in (ROOT / "llm_autotune_bot").glob("*.py")
         }
+        stamp = sha256("".join(embedded.values()).encode()).hexdigest()
+        self.assertIn(f"$sourceStamp = '{stamp}'", launcher)
         self.assertEqual(embedded, package)
 
     def test_version_and_readme_hash_are_synchronized(self):

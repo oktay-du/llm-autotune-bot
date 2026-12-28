@@ -20,6 +20,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 import psutil
 
+from .app_control_v1 import managed_gpu
 from .core import PATH_KEYS, VOLATILE, atomic_json, nvidia_devices
 
 GIB = 1024**3
@@ -105,8 +106,16 @@ def api_stream(port, path, body, timeout=180):
     return final, first_token_s
 
 
+def _battery_sensor():
+    try:
+        return psutil.sensors_battery()
+    except (FileNotFoundError, NotImplementedError):
+        # Some hosts expose no power-supply interface at all.
+        return None
+
+
 def battery():
-    b = psutil.sensors_battery()
+    b = _battery_sensor()
     result = {
         "ac": None if b is None else bool(b.power_plugged),
         "percent": None if b is None else b.percent,
@@ -125,23 +134,74 @@ def battery():
                 creationflags=CREATE_NO_WINDOW,
             )
             status = json.loads(raw)
-            status = status[0] if isinstance(status, list) else status
-            result.update(
-                capacity_mWh=status.get("RemainingCapacity"),
-                discharge_mW=status.get("DischargeRate"),
-            )
+            if isinstance(status, list) and status:
+                status = status[0]
+            if isinstance(status, dict):
+                result.update(
+                    capacity_mWh=status.get("RemainingCapacity"),
+                    discharge_mW=status.get("DischargeRate"),
+                )
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
     return result
 
 
+_active = threading.local()
+
+
 @contextlib.contextmanager
 def exclusive():
-    """Only take a measurement when there is no existing llama.cpp service."""
+    """Serialize cooperating Bot instances. This never grants a Suite reservation."""
+    if managed_gpu("LLM"):
+        raise RuntimeError("Managed GPU: external reservation required. No direct benchmark or server start.")
+    if getattr(_active, "locked", False):
+        yield
+        return
+    lock = Path.home() / ".llm-autotune-bot.lock"
+    with lock.open("a+b") as handle:
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError("Cannot acquire local benchmark lock") from exc
+        _active.locked = True
+        try:
+            yield
+        finally:
+            _active.locked = False
+
+
+def preflight(gpu, required, *, port=None, exclusive_load=True):
+    """Recheck live identity, free memory and service conflicts before dispatch."""
+    if managed_gpu("LLM"):
+        raise RuntimeError("Managed GPU: external reservation required")
     for proc in psutil.process_iter(["name"]):
         if (proc.info.get("name") or "").lower() in ("llama-server.exe", "llama-server"):
-            raise RuntimeError("Another llama-server is running. Stop it before a live test.")
-    yield
+            raise RuntimeError("Another llama-server is present. No exclusive window confirmed.")
+    if port is not None:
+        with socket.socket() as sock:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            sock.bind(("127.0.0.1", port))
+    if psutil.virtual_memory().available < 4 * GIB:
+        raise RuntimeError("RAM reserve reached")
+    if gpu is None:
+        return
+    live = next((d for d in nvidia_devices() if d["uuid"] == gpu["uuid"]), None)
+    if not live or live["index"] != gpu["index"]:
+        raise RuntimeError("GPU unavailable or device order changed")
+    free, used = live.get("memory.free"), live.get("memory.used")
+    if type(free) is not int or free < required or type(used) is not int or used < 0:
+        raise RuntimeError(f"VRAM unknown or insufficient: {required} MiB free required")
+    if exclusive_load and used > 900:
+        raise RuntimeError("GPU already occupied, release existing work first")
 
 
 class Monitor:
@@ -157,7 +217,10 @@ class Monitor:
         self.gpu = gpu
         self.minimum_ram = minimum_ram
         self.minimum_vram = minimum_vram
-        self.maximum_temp = maximum_temp
+        self.maximum_temp = min(maximum_temp, int(os.environ.get("LLM_MAX_C", maximum_temp)))
+        self.power_cap = int(os.environ.get("LLM_MAX_W", "0"))
+        if self.power_cap < 0 or self.maximum_temp <= 0:
+            raise ValueError("Invalid temperature or power ceiling")
         self.allow_battery = allow_battery
         self.rows = []
         self.on_telemetry = on_telemetry
@@ -232,7 +295,7 @@ class Monitor:
                 else:
                     time.sleep(0.5)
                 ram = psutil.virtual_memory()
-                batt = psutil.sensors_battery()
+                batt = _battery_sensor()
                 values.update(
                     seconds=time.monotonic() - self.started,
                     ram_free_GiB=ram.available / GIB,
@@ -256,6 +319,8 @@ class Monitor:
                     and values["temperature_C"] >= self.maximum_temp
                 ):
                     failure = "GPU temperature limit reached"
+                elif self.gpu and self.power_cap and (values.get("power_W") is None or values["power_W"] >= self.power_cap):
+                    failure = "GPU power limit reached or telemetry unavailable"
                 elif values["ac"] is False and not self.allow_battery:
                     failure = "AC disconnected"
                 if failure:
@@ -297,6 +362,9 @@ class Monitor:
         end = battery()
         return dict(
             samples=len(self.rows),
+            energy_J=sum((a["power_W"]+b["power_W"])*0.5*(b["seconds"]-a["seconds"])
+                         for a,b in zip(self.rows,self.rows[1:],strict=False)) if len(self.rows)>1 and
+                         all(x.get("power_W") is not None for x in self.rows) else None,
             peak_vram_MiB=measure("vram_used_MiB", max),
             min_vram_free_MiB=measure("vram_free_MiB", min),
             min_ram_GiB=measure("ram_free_GiB", min),
@@ -462,7 +530,7 @@ def args_for(exe, port, profile, supported):
     return args
 
 
-def chat(port, text, attachment=None, limit=96):
+def chat(port, text, attachment=None, limit=96, seed=42):
     content = text if attachment is None else [{"type": "text", "text": text}, attachment]
     data = api(
         port,
@@ -471,7 +539,7 @@ def chat(port, text, attachment=None, limit=96):
             model="autotune",
             messages=[dict(role="user", content=content)],
             temperature=0,
-            seed=42,
+            seed=seed,
             cache_prompt=False,
             max_tokens=limit,
             chat_template_kwargs={"enable_thinking": False},
@@ -805,6 +873,7 @@ def _specialist_once(port, role, monitor, audio, lines, start):
         )
 
 
+@exclusive()
 def measure(
     exe,
     candidate,
@@ -826,11 +895,16 @@ def measure(
     runtime_version=None,
     gpu_uuid=None,
     device_state=None,
+    probe=None,
 ):
     status = on_status or (lambda phase, **metrics: None)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=False)
     profile = candidate["profile"]
+    if "lora" in profile:
+        from .lab import guard_adapter
+
+        guard_adapter(profile)
     if minimum_vram < 100 or not 0 <= warmups <= 5:
         raise ValueError("Invalid memory reserve or warmup count")
     if repeats < 1 or generated < 1 or any(size < 1 for size in prompt_sizes):
@@ -871,15 +945,7 @@ def measure(
         ),
     )
     try:
-        if (
-            gpu
-            and next(
-                (d for d in nvidia_devices() if d["uuid"] == gpu["uuid"]),
-                {"memory.used": 10**9},
-            )["memory.used"]
-            > 900
-        ):
-            raise RuntimeError("GPU already occupied, release existing work first")
+        preflight(gpu, minimum_vram + 512, port=port)
         with monitor:
             try:
                 keep_env = {
@@ -917,6 +983,7 @@ def measure(
                 if gpu and str(profile.get("device", "")).startswith("CUDA"):
                     env["CUDA_VISIBLE_DEVICES"] = gpu["uuid"]
                 with (directory / "server.log").open("wb") as log:
+                    monitor.check()
                     start = time.perf_counter()
                     process = subprocess.Popen(
                         args,
@@ -951,11 +1018,17 @@ def measure(
                             time.sleep(0.25)
                         result["load_s"] = time.perf_counter() - start
                         status("Model loaded", load=result["load_s"])
-                        if role in ("embedding", "rerank", "asr"):
+                        if probe is not None:
+                            result["probe"] = probe(port, monitor)
+                        elif role in ("embedding", "rerank", "asr"):
                             status("Specialist quality and latency")
                             result["special"] = specialist(port, role, monitor, audio)
                         else:
                             ctx = int(profile.get("ctx-size", "8192"))
+                            if candidate.get("evaluate_fixtures"):
+                                from .evaluations import execute_fixtures
+
+                                result["requests"] = execute_fixtures(port,ctx,monitor,directory)
                             for size in prompt_sizes:
                                 if size + generated < ctx:
                                     if warmups:

@@ -6,9 +6,9 @@
 
 ![LLM Autotune Bot desktop tour showing model studio, hugging face search, benchmark & tuning, settings](docs/images/llm-tour.gif)
 
-[Still screenshots](#desktop-gallery) · [Feature inventory](FEATURES.md) · [CLI and MCP](APP_CONTROL.md) · [License](LICENSE)
+[Get started](#get-started) · [Desktop gallery](#desktop-gallery) · [Feature inventory](FEATURES.md) · [CLI and MCP](APP_CONTROL.md) · [License](LICENSE)
 
-## Install or update
+## Get started
 
 1. Download the **Windows x64 updater** above. It supports a new installation and an update. Python is included for setup.
 2. Close the running app, review the destination and choose whether to create desktop and Start menu shortcuts. The standalone installer uses German prompts.
@@ -17,15 +17,6 @@
 Use **Settings → Update** to check for a newer release online. The Matrix effect, reduced motion, contrast and text size are configurable. Technical logs and system dialogs can use their original language.
 
 The studio opens in a local browser window. Online searches send your query to Hugging Face. Release checks contact GitHub. Keep the local session address private.
-
-## What's new in 1.1.8
-
-- **Automatic configuration for llama.cpp.** Select a GGUF and set a memory budget. The tuner tests candidate settings, compares prompt and generation speeds, and saves profiles you can reuse. Review the results before starting a local server.
-- **Find and load compatible models.** Search local folders or Hugging Face. Check GGUF size, licensing and estimated memory fit before downloading. Review GPU compatibility and release evidence. A USB file is a hint. A fresh diagnostic verdict is required to classify Tensor state.
-- **Measure performance.** Compare prompt processing and token generation separately. Select a trusted llama-server and GGUF. Optional CUDA math and a reviewed ComfyUI workflow have separate prerequisites.
-- **Compare like with like.** Match the model, GPU, driver, workload and profile. Locked, unlocked and unknown runs stay separate. No patch or driver is installed.
-- **Review a configuration.** Inspect history and recommendations before launching a server. Measure draft models, vision projectors and selected adapters as separate configurations.
-- **Check the runtime.** Inspect available Python environments and CUDA support before starting optional tests. The Windows app includes its own runtime. Model weights and llama.cpp are separate.
 
 ## Desktop gallery
 
@@ -36,6 +27,18 @@ Model studio | Hugging Face search
 Benchmark & tuning | Settings
 --- | ---
 [![Benchmark & tuning](docs/images/llm-bench.png)](docs/images/llm-bench.png) | [![Settings](docs/images/llm-setup.png)](docs/images/llm-setup.png)
+
+<details>
+<summary><strong>What's new in 1.1.8</strong></summary>
+
+- **Automatic configuration for llama.cpp.** Select a GGUF and set a memory budget. The tuner tests candidate settings, compares prompt and generation speeds, and saves profiles you can reuse. Review the results before starting a local server.
+- **Find and load compatible models.** Search local folders or Hugging Face. Check GGUF size, licensing and estimated memory fit before downloading. Review GPU compatibility and release evidence. A USB file is a hint. A fresh diagnostic verdict is required to classify Tensor state.
+- **Measure performance.** Compare prompt processing and token generation separately. Select a trusted llama-server and GGUF. Optional CUDA math and a reviewed ComfyUI workflow have separate prerequisites.
+- **Compare like with like.** Match the model, GPU, driver, workload and profile. Locked, unlocked and unknown runs stay separate. No patch or driver is installed.
+- **Review a configuration.** Inspect history and recommendations before launching a server. Measure draft models, vision projectors and selected adapters as separate configurations.
+- **Check the runtime.** Inspect available Python environments and CUDA support before starting optional tests. The Windows app includes its own runtime. Model weights and llama.cpp are separate.
+
+</details>
 
 ## Automation
 

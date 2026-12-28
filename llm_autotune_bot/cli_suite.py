@@ -27,7 +27,10 @@ def suite_device(args: Any, model: Any) -> Any:
     gpu = next((g for g in devices if (selected[0] in (g["uuid"],"CUDA"+str(g["index"])) if selected else g["index"]==index)), None)
     if not gpu:
         raise ValueError("Selected NVIDIA GPU or telemetry unavailable")
-    model.update(tensor_state=gpu_state.scan(gpu["index"])["tensor"]["state"],gpu_uuid=gpu["uuid"])
+    tensor = gpu_state.scan(gpu["index"])["tensor"]
+    if not isinstance(tensor, dict) or tensor.get("state") not in ("locked", "unlocked", "unknown"):
+        raise ValueError("Invalid GPU evidence")
+    model.update(tensor_state=tensor["state"],gpu_uuid=gpu["uuid"])
     return gpu
 
 

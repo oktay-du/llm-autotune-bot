@@ -2,6 +2,7 @@
 
 import base64
 import csv
+import ctypes
 import hashlib
 import io
 import json
@@ -112,15 +113,23 @@ def verdict(text, gpu):
     return {"UNLOCKED": "unlocked", "NOT_UNLOCKED": "locked", "LOCKED": "locked"}.get(matches[0].upper(), "unknown")
 
 
+def windows_powershell():
+    """Resolve the OS binary without trusting PATH or SystemRoot overrides."""
+    buf = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf))
+    if not 0 < length < len(buf):
+        raise OSError("Windows system directory unavailable")
+    return Path(buf.value) / "WindowsPowerShell/v1.0/powershell.exe"
+
+
 def last_resume():
     if os.name != "nt":
         return 0
-    exe=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
     script="""$ErrorActionPreference='Stop'
 $ev=Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Power-Troubleshooter';Id=1} -MaxEvents 1 -ErrorAction SilentlyContinue
 if ($ev) {([DateTimeOffset]$ev.TimeCreated).ToUnixTimeSeconds()} else {0}"""
     try:
-        return int(subprocess.check_output([str(exe),"-NoProfile","-NonInteractive","-Command",script],timeout=8,
+        return int(subprocess.check_output([str(windows_powershell()),"-NoProfile","-NonInteractive","-Command",script],timeout=8,
                                             creationflags=subprocess.CREATE_NO_WINDOW))
     except (OSError,ValueError,subprocess.SubprocessError):
         return float("inf")

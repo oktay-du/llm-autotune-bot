@@ -33,7 +33,7 @@ class LanguageTest(unittest.TestCase):
                     api.call("appearance.language-set", args)
             ui_language.path().write_text("bad", encoding="utf8")
             self.assertEqual(ui_language.language(), "en")
-            self.assertTrue(ui_language.path().is_relative_to(Path(folder)))
+            self.assertTrue(ui_language.path().is_relative_to(Path(folder).resolve()))
 
     def test_placeholders(self):
         def fields(s):

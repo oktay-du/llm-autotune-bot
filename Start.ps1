@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $flags = @($args)
 $version = '1.1.8'
-$sourceStamp = '1011ceb6c0937985f2f2ec9228bfe48e19d522835aa914a1c9022d338de74cb3'
+$sourceStamp = 'e4f6d44c9a618e6ceb0c2d930f38ef6a0ffceb394b9ca4ace184d331af4156f4'
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "LLM-Autotune-Bot\$version"
 $python = Join-Path $root 'env\Scripts\python.exe'
 $app = Join-Path $root 'app'
@@ -7770,7 +7770,10 @@ def suite_device(args: Any, model: Any) -> Any:
     gpu = next((g for g in devices if (selected[0] in (g["uuid"],"CUDA"+str(g["index"])) if selected else g["index"]==index)), None)
     if not gpu:
         raise ValueError("Selected NVIDIA GPU or telemetry unavailable")
-    model.update(tensor_state=gpu_state.scan(gpu["index"])["tensor"]["state"],gpu_uuid=gpu["uuid"])
+    tensor = gpu_state.scan(gpu["index"])["tensor"]
+    if not isinstance(tensor, dict) or tensor.get("state") not in ("locked", "unlocked", "unknown"):
+        raise ValueError("Invalid GPU evidence")
+    model.update(tensor_state=tensor["state"],gpu_uuid=gpu["uuid"])
     return gpu
 
 
@@ -8580,6 +8583,7 @@ def studio():
 
 import base64
 import csv
+import ctypes
 import hashlib
 import io
 import json
@@ -8690,15 +8694,23 @@ def verdict(text, gpu):
     return {"UNLOCKED": "unlocked", "NOT_UNLOCKED": "locked", "LOCKED": "locked"}.get(matches[0].upper(), "unknown")
 
 
+def windows_powershell():
+    """Resolve the OS binary without trusting PATH or SystemRoot overrides."""
+    buf = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf))
+    if not 0 < length < len(buf):
+        raise OSError("Windows system directory unavailable")
+    return Path(buf.value) / "WindowsPowerShell/v1.0/powershell.exe"
+
+
 def last_resume():
     if os.name != "nt":
         return 0
-    exe=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
     script="""$ErrorActionPreference='Stop'
 $ev=Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Power-Troubleshooter';Id=1} -MaxEvents 1 -ErrorAction SilentlyContinue
 if ($ev) {([DateTimeOffset]$ev.TimeCreated).ToUnixTimeSeconds()} else {0}"""
     try:
-        return int(subprocess.check_output([str(exe),"-NoProfile","-NonInteractive","-Command",script],timeout=8,
+        return int(subprocess.check_output([str(windows_powershell()),"-NoProfile","-NonInteractive","-Command",script],timeout=8,
                                             creationflags=subprocess.CREATE_NO_WINDOW))
     except (OSError,ValueError,subprocess.SubprocessError):
         return float("inf")
@@ -9979,6 +9991,7 @@ from pathlib import Path
 from . import __version__, control, desktop_update, lab, suite, torch_env
 from .cli import executable_default
 from .desktop_ui import PAGE, SECTIONS
+from .gpu_state import windows_powershell
 from .ui_language import MESSAGES, language, t
 from .ui_language import select as select_language
 
@@ -9998,7 +10011,7 @@ def choose(kind):
         + forms[kind]
         + "; if($d.ShowDialog() -eq 'OK'){[Console]::Write($d.$p)}"
     )
-    exe = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    exe = windows_powershell()
     return subprocess.check_output(
         [str(exe), "-NoProfile", "-STA", "-Command", script], encoding="utf-8-sig", timeout=180, creationflags=subprocess.CREATE_NO_WINDOW
     )
@@ -11619,13 +11632,13 @@ if __name__ == "__main__":
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
 import zipfile
 from contextlib import nullcontext
 from pathlib import Path
@@ -11634,7 +11647,7 @@ from . import runtime
 from .app_control_v1 import PROFILE, env_root
 from .ui_language import t
 
-UV_URL = "https://files.pythonhosted.org/packages/dd/ef/ceeabf3631117f7354787d9fb1ffe943899e59ed4b887a696ed547e47e76/uv-0.13.9-py3-none-win_amd64.whl"
+UV_PATH = "/packages/dd/ef/ceeabf3631117f7354787d9fb1ffe943899e59ed4b887a696ed547e47e76/uv-0.13.9-py3-none-win_amd64.whl"
 UV_HASH = "6a44b2ed8111d2f60d2b92627c5dccda3f7ed7570b18ce115e569cd68c28246b"
 LOCK = """
 filelock @ https://files.pythonhosted.org/packages/98/67/9a25620cfe8714d1cbc824dfa137726f51c3f96907d03481d59dc4b9a826/filelock-4.7.0-py3-none-any.whl --hash=sha256:4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b
@@ -11798,8 +11811,16 @@ def install():
         raise RuntimeError(t("Free 12 GiB for download and setup."))
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         temp = Path(tmp)
-        with urllib.request.urlopen(UV_URL, timeout=90) as response:
-            blob = response.read(64 * 1024**2)
+        # Only the pinned wheel on the canonical host, without redirects.
+        connection = http.client.HTTPSConnection("files.pythonhosted.org", timeout=90)
+        try:
+            connection.request("GET", UV_PATH)
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise OSError(f"uv download failed (HTTP {response.status})")
+                blob = response.read(64 * 1024**2)
+        finally:
+            connection.close()
         if hashlib.sha256(blob).hexdigest() != UV_HASH:
             raise RuntimeError(t("Invalid uv checksum."))
         wheel = temp / "uv.whl"

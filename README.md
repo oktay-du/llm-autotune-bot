@@ -1,8 +1,8 @@
 # LLM Autotune Bot
 
-**Find the right model for your GPU.** Search Hugging Face or your local GGUF library, measure real workloads and start a local llama.cpp server with a tested profile.
+**Get more out of every local model.** Auto-tune your GGUF models for speed and memory use. Find compatible models on Hugging Face, download them and launch a tested configuration in the same app.
 
-[Download for Windows x64 · v1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/llm-1.1.8-Matrix-Updater-1.4.3-win-x64.exe) · [Project website](https://oktay-du.github.io/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.8) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/SHA256SUMS.txt)
+[Download for Windows x64 · v1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/llm-1.1.8-Matrix-Updater-1.4.3-win-x64.exe) · [Project website](https://oktay-du.github.io/DNA-Workbench-Suite/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.8) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/SHA256SUMS.txt)
 
 ![LLM Autotune Bot desktop tour showing model studio, hugging face search, benchmark & tuning, settings](docs/images/llm-tour.gif)
 
@@ -20,8 +20,8 @@ The studio opens in a local browser window. Online searches send your query to H
 
 ## What's new in 1.1.8
 
-- **Choose a model.** Search by task and memory budget. Check the repository, file, license and estimated fit before downloading. A fit estimate is provisional until you run the model.
-- **Inspect the GPU.** Review VRAM, driver information, PCI compatibility and release evidence. A USB file is a hint. A fresh diagnostic verdict is required to classify Tensor state.
+- **Automatic configuration for llama.cpp.** Select a GGUF and set a memory budget. The tuner tests candidate settings, compares prompt and generation speeds, and saves profiles you can reuse. Review the results before starting a local server.
+- **Find and load compatible models.** Search local folders or Hugging Face. Check GGUF size, licensing and estimated memory fit before downloading. Review GPU compatibility and release evidence. A USB file is a hint. A fresh diagnostic verdict is required to classify Tensor state.
 - **Measure performance.** Compare prompt processing and token generation separately. Select a trusted llama-server and GGUF. Optional CUDA math and a reviewed ComfyUI workflow have separate prerequisites.
 - **Compare like with like.** Match the model, GPU, driver, workload and profile. Locked, unlocked and unknown runs stay separate. No patch or driver is installed.
 - **Review a configuration.** Inspect history and recommendations before launching a server. Measure draft models, vision projectors and selected adapters as separate configurations.
@@ -51,7 +51,7 @@ Start MCP from a client that supports stdio. Review each schema and required per
 
 [Download Start.ps1 · 1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/Start.ps1) for the script entry point. Check the digest before launching. The desktop installer above is the simplest way to get the complete app.
 
-For builds from this checkout, the SHA-256 of [Start.ps1](Start.ps1) is `72C4F15BC50C22D661CE0D639B5DE33744A4E967AE036FE000BCE5E062F4AF24`.
+For builds from this checkout, the SHA-256 of [Start.ps1](Start.ps1) is `3C99209D0DED3748C193072A874878D7899AA3E8A684C7B72A4189BACF556353`.
 
 ```powershell
 Get-FileHash .\Start.ps1 -Algorithm SHA256
@@ -225,7 +225,7 @@ Interactive menu: Arrow keys move, Space selects models, Enter continues, Esc go
 
 ## Model laboratory and local automation (source checkout)
 
-On Windows open Start.ps1 or run `python -m llm_autotune_bot studio`. The studio opens in the default browser on a random loopback port. Keep the private session link local. Choose a model folder under Einrichtung and select a trusted llama-server executable for text tests. PyTorch with CUDA is optional for matrix measurements. Close with Beenden. Existing published releases can differ from this checkout.
+On Windows open Start.ps1 or run `python -m llm_autotune_bot studio`. The studio opens in the default browser on a random loopback port. Keep the private session link local. Automatic configuration for llama.cpp folder under Einrichtung and select a trusted llama-server executable for text tests. PyTorch with CUDA is optional for matrix measurements. Close with Beenden. Existing published releases can differ from this checkout.
 
 1. **Local** lists local files. **Hugging Face** performs a public online search. It sends the query, fetches metadata and estimates placement from RAM, GPU memory and file size. It does not send hardware identifiers. Check role, context, license and publisher. Estimates are approximate, especially without architecture metadata. Single-file public GGUF downloads require an immutable revision, expected size and SHA-256. No repository code is executed. A hard-link capable destination such as NTFS is required.
 2. **GPU scan** reads NVIDIA telemetry and optional evidence. **Release evidence** checks recent stable and preview releases from a curated catalog, including [nv-uefi-unlocker](https://github.com/physicsdolphin/nv-uefi-unlocker/releases). For nv-uefi-unlocker the tagged compatibility table is checked for device IDs, evidence level and hybrid-mode notes. Other projects rely on release notes and README mentions. Set `LLM_PROJECT_ROOTS` to a semicolon-separated list of folders on Windows to check names one level deep. An ID or model mention can occur in an unsupported list. Review the exact tagged source. No patch, EFI image, driver or diagnostic is downloaded for execution. WSL uses the Windows host path for comparisons.

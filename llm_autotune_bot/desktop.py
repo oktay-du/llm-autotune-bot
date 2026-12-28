@@ -15,6 +15,7 @@ from pathlib import Path
 from . import __version__, control, desktop_update, lab, suite, torch_env
 from .cli import executable_default
 from .desktop_ui import PAGE, SECTIONS
+from .gpu_state import windows_powershell
 from .ui_language import MESSAGES, language, t
 from .ui_language import select as select_language
 
@@ -34,7 +35,7 @@ def choose(kind):
         + forms[kind]
         + "; if($d.ShowDialog() -eq 'OK'){[Console]::Write($d.$p)}"
     )
-    exe = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    exe = windows_powershell()
     return subprocess.check_output(
         [str(exe), "-NoProfile", "-STA", "-Command", script], encoding="utf-8-sig", timeout=180, creationflags=subprocess.CREATE_NO_WINDOW
     )

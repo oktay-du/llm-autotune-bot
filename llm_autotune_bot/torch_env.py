@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
 import zipfile
 from contextlib import nullcontext
 from pathlib import Path
@@ -18,7 +18,7 @@ from . import runtime
 from .app_control_v1 import PROFILE, env_root
 from .ui_language import t
 
-UV_URL = "https://files.pythonhosted.org/packages/dd/ef/ceeabf3631117f7354787d9fb1ffe943899e59ed4b887a696ed547e47e76/uv-0.13.9-py3-none-win_amd64.whl"
+UV_PATH = "/packages/dd/ef/ceeabf3631117f7354787d9fb1ffe943899e59ed4b887a696ed547e47e76/uv-0.13.9-py3-none-win_amd64.whl"
 UV_HASH = "6a44b2ed8111d2f60d2b92627c5dccda3f7ed7570b18ce115e569cd68c28246b"
 LOCK = """
 filelock @ https://files.pythonhosted.org/packages/98/67/9a25620cfe8714d1cbc824dfa137726f51c3f96907d03481d59dc4b9a826/filelock-4.7.0-py3-none-any.whl --hash=sha256:4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b
@@ -182,8 +182,16 @@ def install():
         raise RuntimeError(t("Free 12 GiB for download and setup."))
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         temp = Path(tmp)
-        with urllib.request.urlopen(UV_URL, timeout=90) as response:
-            blob = response.read(64 * 1024**2)
+        # Only the pinned wheel on the canonical host, without redirects.
+        connection = http.client.HTTPSConnection("files.pythonhosted.org", timeout=90)
+        try:
+            connection.request("GET", UV_PATH)
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise OSError(f"uv download failed (HTTP {response.status})")
+                blob = response.read(64 * 1024**2)
+        finally:
+            connection.close()
         if hashlib.sha256(blob).hexdigest() != UV_HASH:
             raise RuntimeError(t("Invalid uv checksum."))
         wheel = temp / "uv.whl"

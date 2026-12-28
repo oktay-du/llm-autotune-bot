@@ -45,7 +45,24 @@ class LocalUpdateTests(unittest.TestCase):
             id=1, name=f"{u.APP}-99.0.0-Matrix-Updater-1.4.1-win-x64.exe", state="uploaded", size=1234, digest="sha256:" + "a" * 64
         )
         release["assets"] = [asset]
+        self.assertTrue(check()["available"])
+        legacy = asset.copy()
+        filename = "llm-autotune-bot-99.0.0-x64.exe"
+        for wrong in (
+            filename.replace("99.0.0", "98.0.0"),
+            filename.replace("x64", "arm64"),
+            "other-app-99.0.0-x64.exe",
+            filename + ".bak",
+        ):
+            with self.subTest(name=wrong):
+                asset["name"] = wrong
+                self.assertEqual(check()["state"], "unavailable")
+        asset["name"] = filename
+        release["assets"] = [asset, legacy]
+        self.assertEqual(check()["state"], "unavailable")
+        release["assets"] = [asset]
         info = check()
+        self.assertEqual(info["asset"], filename)
         self.assertTrue(info["available"])
         asset["id"] = 2
         with patch.object(u, "latest", return_value=check()), patch.object(u, "download") as download:

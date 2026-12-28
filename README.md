@@ -2,7 +2,7 @@
 
 **Get more out of every local model.** Auto-tune your GGUF models for speed and memory use. Find compatible models on Hugging Face, download them and launch a tested configuration in the same app.
 
-[Download for Windows x64 · v1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/llm-1.1.8-Updater-1.1.8-win-x64.exe) · [Project website](https://oktay-du.github.io/DNA-Workbench-Suite/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.8) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/SHA256SUMS.txt)
+[Download for Windows x64 · v1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/llm-autotune-bot-1.1.8-x64.exe) · [Project website](https://oktay-du.github.io/DNA-Workbench-Suite/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.8) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/SHA256SUMS.txt)
 
 ![LLM Autotune Bot desktop tour showing model studio, hugging face search, benchmark & tuning, settings](docs/images/llm-tour.gif)
 
@@ -54,7 +54,7 @@ Start MCP from a client that supports stdio. Review each schema and required per
 
 [Download Start.ps1 · 1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/Start.ps1) for the script entry point. Check the digest before launching. The desktop installer above is the simplest way to get the complete app.
 
-For builds from this checkout, the SHA-256 of [Start.ps1](Start.ps1) is `85AD1B734146D9A5DA5E56E91D1D2DF3C7D6F1044BF243CEF95EAA1C9735214F`.
+For builds from this checkout, the SHA-256 of [Start.ps1](Start.ps1) is `837007635A5628079F9E80CBCE5EBE03FE940DDAC1AEE83997B17A42AD2536DF`.
 
 ```powershell
 Get-FileHash .\Start.ps1 -Algorithm SHA256

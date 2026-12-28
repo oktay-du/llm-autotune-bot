@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $flags = @($args)
 $version = '1.1.8'
-$sourceStamp = '1add054c1cf0ebb068f8c481d51f75de4dc78407f45745c14128b1fcd786d519'
+$sourceStamp = '142981d8f0414951d55cbc2de9f4dc45c3692c340e892f39121503c8fbcbffd8'
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "LLM-Autotune-Bot\$version"
 $python = Join-Path $root 'env\Scripts\python.exe'
 $app = Join-Path $root 'app'
@@ -11933,8 +11933,13 @@ def latest():
     result = dict(latest=version, available=False)
     if tuple(map(int, version.split("."))) <= tuple(map(int, VERSION.split("."))):
         return dict(result, state="current", message=t("No newer update. Installed {0} · GitHub {1}").format(VERSION, version))
-    pattern = rf"{APP}-{re.escape(version)}-(?:Matrix-)?Updater-[0-9]+\.[0-9]+\.[0-9]+-win-x64\.exe"
-    assets = [a for a in release["assets"] if re.fullmatch(pattern, a["name"]) and a["state"] == "uploaded"]
+    filename = f"{REPO.split('/')[-1]}-{version}-x64.exe"
+    legacy = rf"{APP}-{re.escape(version)}-(?:Matrix-)?Updater-[0-9]+\.[0-9]+\.[0-9]+-win-x64\.exe"
+    assets = [
+        a
+        for a in release["assets"]
+        if (a["name"] == filename or re.fullmatch(legacy, a["name"])) and a["state"] == "uploaded"
+    ]
     if len(assets) != 1:
         return dict(result, state="unavailable", message=t("Version {0} found. No unique Windows x64 update available.").format(version))
     asset = assets[0]

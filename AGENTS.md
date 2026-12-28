@@ -19,6 +19,6 @@ Implement user workflows in the desktop app first. Build the Windows x64 GUI and
 
 ## Windows release downloads
 
-Publish one Windows x64 EXE for both installation and updates. Name it `llm-<version>-Updater-<version>-win-x64.exe`. Both version fields must match the app's release tag without its leading `v`. Never retain an obsolete version in a filename to preserve a URL.
+Publish one Windows x64 EXE for both installation and updates. Use exactly `llm-autotune-bot-<version>-x64.exe`. Include the app version once, matching the release tag without its leading `v`. Omit any separate installer or updater version. Never retain an obsolete version in a filename to preserve a URL.
 
 Use the exact release asset URL for every Windows download button in the README, project website and release notes. Refresh SHA256SUMS.txt and any affected manifests. Verify the live buttons by downloading the EXE and comparing its SHA-256 with the approved build. When publishing the shared GitHub Pages site, pin both companion websites to commits containing the current download URLs.

@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -183,7 +184,11 @@ def install():
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         temp = Path(tmp)
         # Only the pinned wheel on the canonical host, without redirects.
-        connection = http.client.HTTPSConnection("files.pythonhosted.org", timeout=90)
+        # Python 3.10+ with explicit certificate and hostname verification.
+        tls = ssl.create_default_context()
+        connection = http.client.HTTPSConnection(  # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
+            "files.pythonhosted.org", timeout=90, context=tls
+        )
         try:
             connection.request("GET", UV_PATH)
             with connection.getresponse() as response:

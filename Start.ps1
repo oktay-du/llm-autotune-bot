@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $flags = @($args)
 $version = '1.1.8'
-$sourceStamp = 'e4f6d44c9a618e6ceb0c2d930f38ef6a0ffceb394b9ca4ace184d331af4156f4'
+$sourceStamp = '1add054c1cf0ebb068f8c481d51f75de4dc78407f45745c14128b1fcd786d519'
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "LLM-Autotune-Bot\$version"
 $python = Join-Path $root 'env\Scripts\python.exe'
 $app = Join-Path $root 'app'
@@ -11636,6 +11636,7 @@ import http.client
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -11812,7 +11813,11 @@ def install():
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         temp = Path(tmp)
         # Only the pinned wheel on the canonical host, without redirects.
-        connection = http.client.HTTPSConnection("files.pythonhosted.org", timeout=90)
+        # Python 3.10+ with explicit certificate and hostname verification.
+        tls = ssl.create_default_context()
+        connection = http.client.HTTPSConnection(  # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
+            "files.pythonhosted.org", timeout=90, context=tls
+        )
         try:
             connection.request("GET", UV_PATH)
             with connection.getresponse() as response:

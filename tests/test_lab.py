@@ -43,6 +43,7 @@ class LabTests(unittest.TestCase):
                 LLM_ALLOW="",
             ),
             patch.object(gpu_state, "inventory", return_value=[GPU]),
+            patch.object(gpu_state, "last_resume", return_value=0),
         ):
             ctx.start()
             self.addCleanup(ctx.stop)
@@ -91,15 +92,20 @@ class LabTests(unittest.TestCase):
             ("INCONCLUSIVE", "unknown"),
         ]:
             self.report.write_text(HEADER + label)
+            # Windows filesystems and the process clock can differ by a tick.
+            stamp = int(gpu_state.time.time()) - 1
+            os.utime(self.report, (stamp, stamp))
             self.assertEqual(gpu_state.scan()["tensor"]["state"], state)
         self.report.write_text(HEADER + "UNLOCKED")
+        with patch.object(gpu_state, "last_resume", return_value=self.report.stat().st_mtime + 1):
+            self.assertEqual(gpu_state.scan()["tensor"]["state"], "unknown")
         os.utime(self.report, (1, 1))
         self.assertEqual(gpu_state.scan()["tensor"]["state"], "unknown")
         self.assertEqual(gpu_state.verdict(HEADER.replace("03:", "02:") + "UNLOCKED", GPU), "unknown")
         self.assertEqual(gpu_state.verdict(HEADER + "UNLOCKED\nVERDICT [ada]: LOCKED", GPU), "unknown")
 
     def test_pair(self):
-        def fake_measure(*args, **kwargs):
+        def fake_measure(*args, **_kwargs):
             speed = 100 if "unlocked-" in str(args[5]) else 80
             return dict(status="success", quality=[{"correct": True}], speed=[dict(decode_tok_s=speed, prefill_tok_s=300, ttft_s=0.1)] * 3)
 

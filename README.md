@@ -4,7 +4,9 @@
 
 **Get more out of every local model.** Auto-tune your GGUF models for speed and memory use. Find compatible models on Hugging Face, download them and launch a tested configuration in the same app.
 
-[Download for Windows x64 · v1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/llm-autotune-bot-1.1.8-x64.exe) · [Project website](https://oktay-du.github.io/llm-autotune-bot/) · [Suite directory](https://oktay-du.github.io/DNA-Workbench-Suite/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.8) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/SHA256SUMS.txt)
+[Download for Windows x64 · v1.1.12](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12/llm-autotune-bot-1.1.12-x64.exe) · [Project website](https://oktay-du.github.io/llm-autotune-bot/) · [Suite directory](https://oktay-du.github.io/DNA-Workbench-Suite/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.12) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12/SHA256SUMS.txt)
+
+**Windows 1.1.12.** Discover GGUF models and benchmark local llama.cpp settings. The desktop interface now sends large pages in smaller blocks and handles rejected local requests more reliably on Windows. The installer is unsigned. Verify its SHA-256 before running it. The public source snapshot and the packaged Windows build are versioned separately.
 
 ![LLM Autotune Bot desktop tour showing model studio, hugging face search, benchmark & tuning, settings](docs/images/llm-tour.gif)
 
@@ -64,7 +66,7 @@ Start MCP from a client that supports stdio. Review each schema and required per
 
 ## PowerShell quick start
 
-[Download Start.ps1 · 1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/Start.ps1) for the script entry point. Check the digest before launching. The desktop installer above is the simplest way to get the complete app.
+[Earlier standalone script · Start.ps1 · 1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/Start.ps1) for the script entry point. Check the digest before launching. The desktop installer above is the simplest way to get the complete app.
 
 For builds from this checkout, the SHA-256 of [Start.ps1](Start.ps1) is `1B9B7CE73DA4E1442B60EF0755C2839624C9F863458D3F5457DD89CD79A6878C`.
 

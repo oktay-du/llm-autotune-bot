@@ -1,12 +1,24 @@
 # LLM Autotune Bot
 
+[![LLM Autotune Bot · Find the right model settings.](docs/images/llm-cover.png)](https://oktay-du.github.io/llm-autotune-bot/)
+
 **Get more out of every local model.** Auto-tune your GGUF models for speed and memory use. Find compatible models on Hugging Face, download them and launch a tested configuration in the same app.
 
-[Download for Windows x64 · v1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/llm-autotune-bot-1.1.8-x64.exe) · [Project website](https://oktay-du.github.io/DNA-Workbench-Suite/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.8) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/SHA256SUMS.txt)
+[Download for Windows x64 · v1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/llm-autotune-bot-1.1.8-x64.exe) · [Project website](https://oktay-du.github.io/llm-autotune-bot/) · [Suite directory](https://oktay-du.github.io/DNA-Workbench-Suite/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.8) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/SHA256SUMS.txt)
 
 ![LLM Autotune Bot desktop tour showing model studio, hugging face search, benchmark & tuning, settings](docs/images/llm-tour.gif)
 
 [Get started](#get-started) · [Desktop gallery](#desktop-gallery) · [Feature inventory](FEATURES.md) · [CLI and MCP](APP_CONTROL.md) · [License](LICENSE)
+
+## Compare configurations
+
+Select a local GGUF, compare llama.cpp profiles under the same workload and keep speed, memory and answer quality separate.
+
+The tour uses a sample model library. No performance scores were generated for these screenshots. Actual results depend on hardware, model files and the server build.
+
+![LLM Autotune Bot · model studio, local gguf library, benchmark settings](docs/images/llm-walkthrough.gif)
+
+[Model studio](docs/images/llm-view-1.png) · [Local GGUF library](docs/images/llm-view-2.png) · [Benchmark settings](docs/images/llm-view-3.png)
 
 ## Get started
 
@@ -54,7 +66,7 @@ Start MCP from a client that supports stdio. Review each schema and required per
 
 [Download Start.ps1 · 1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/Start.ps1) for the script entry point. Check the digest before launching. The desktop installer above is the simplest way to get the complete app.
 
-For builds from this checkout, the SHA-256 of [Start.ps1](Start.ps1) is `837007635A5628079F9E80CBCE5EBE03FE940DDAC1AEE83997B17A42AD2536DF`.
+For builds from this checkout, the SHA-256 of [Start.ps1](Start.ps1) is `1B9B7CE73DA4E1442B60EF0755C2839624C9F863458D3F5457DD89CD79A6878C`.
 
 ```powershell
 Get-FileHash .\Start.ps1 -Algorithm SHA256

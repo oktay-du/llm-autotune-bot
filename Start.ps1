@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $flags = @($args)
 $version = '1.1.8'
-$sourceStamp = '142981d8f0414951d55cbc2de9f4dc45c3692c340e892f39121503c8fbcbffd8'
+$sourceStamp = 'ccdb7334bf1f8618bb42ab63234002f6b8bae23ffd395d189f9d422ad840b585'
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "LLM-Autotune-Bot\$version"
 $python = Join-Path $root 'env\Scripts\python.exe'
 $app = Join-Path $root 'app'
@@ -9981,6 +9981,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import socket
 import subprocess
 import threading
 import time
@@ -10212,7 +10213,8 @@ class Handler(BaseHTTPRequestHandler):
             f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         )
         self.end_headers()
-        self.wfile.write(body)
+        for pos in range(0, len(body), 32768):
+            self.wfile.write(body[pos : pos + 32768])
 
     def do_GET(self):
         if self.path != "/" or "http://" + self.headers.get("Host", "") != self.server.origin:
@@ -10230,7 +10232,16 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("Content-Type") != "application/json"
             or not secrets.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + s.secret).encode())
         ):
-            return self.reply({}, 403)
+            self.reply({}, 403)
+            # Finish the response before closing with unread bytes on Windows.
+            # Discard at most one bounded buffer, without parsing untrusted JSON.
+            try:
+                self.connection.shutdown(socket.SHUT_WR)
+                self.connection.settimeout(0.1)
+                self.rfile.read1(65536)
+            except OSError:
+                pass
+            return
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 65536:

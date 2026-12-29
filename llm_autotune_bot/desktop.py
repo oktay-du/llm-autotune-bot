@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import socket
 import subprocess
 import threading
 import time
@@ -236,7 +237,8 @@ class Handler(BaseHTTPRequestHandler):
             f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         )
         self.end_headers()
-        self.wfile.write(body)
+        for pos in range(0, len(body), 32768):
+            self.wfile.write(body[pos : pos + 32768])
 
     def do_GET(self):
         if self.path != "/" or "http://" + self.headers.get("Host", "") != self.server.origin:
@@ -254,7 +256,16 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("Content-Type") != "application/json"
             or not secrets.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + s.secret).encode())
         ):
-            return self.reply({}, 403)
+            self.reply({}, 403)
+            # Finish the response before closing with unread bytes on Windows.
+            # Discard at most one bounded buffer, without parsing untrusted JSON.
+            try:
+                self.connection.shutdown(socket.SHUT_WR)
+                self.connection.settimeout(0.1)
+                self.rfile.read1(65536)
+            except OSError:
+                pass
+            return
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 65536:

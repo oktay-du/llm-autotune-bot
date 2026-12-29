@@ -66,7 +66,7 @@ Start MCP from a client that supports stdio. Review each schema and required per
 
 ## PowerShell quick start
 
-[Earlier standalone script · Start.ps1 · 1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/Start.ps1) for the script entry point. Check the digest before launching. The desktop installer above is the simplest way to get the complete app.
+Earlier standalone version · [Download Start.ps1 · 1.1.8](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.8/Start.ps1) for the script entry point. Check the digest before launching. The desktop installer above is the simplest way to get the complete app.
 
 For builds from this checkout, the SHA-256 of [Start.ps1](Start.ps1) is `1B9B7CE73DA4E1442B60EF0755C2839624C9F863458D3F5457DD89CD79A6878C`.
 

@@ -1,8 +1,8 @@
 # LLM Autotune Bot
 
-[![LLM Autotune Bot · Find the right model settings.](docs/images/llm-cover.png)](https://oktay-du.github.io/llm-autotune-bot/)
+[![LLM Autotune Bot · Auto-tune GGUF models on your PC](docs/images/llm-cover.png)](https://oktay-du.github.io/llm-autotune-bot/)
 
-**Get more out of every local model.** Auto-tune your GGUF models for speed and memory use. Find compatible models on Hugging Face, download them and launch a tested configuration in the same app.
+**Auto-tune GGUF models on your PC.** Compare llama.cpp settings on the same prompt. Check speed, memory use and answer quality, then launch the profile you tested.
 
 [Download for Windows x64 · v1.1.12](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12/llm-autotune-bot-1.1.12-x64.exe) · [Project website](https://oktay-du.github.io/llm-autotune-bot/) · [Suite directory](https://oktay-du.github.io/DNA-Workbench-Suite/llm-autotune-bot/) · [Release notes](https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.12) · [SHA-256](https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12/SHA256SUMS.txt)
 

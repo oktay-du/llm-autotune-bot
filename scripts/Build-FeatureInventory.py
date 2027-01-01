@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOC = ROOT / "FEATURES.md"
+DOC = ROOT / "docs/reference/FEATURES.md"
 DEFAULT = ROOT / "quality-reports" / "feature-inventory.json"
 
 
@@ -177,8 +177,8 @@ def check_transport(inv):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check", action="store_true", help="Fail if FEATURES.md is stale, without writing")
-    mode.add_argument("--write-docs", action="store_true", help="Regenerate FEATURES.md")
+    mode.add_argument("--check", action="store_true", help="Fail if docs/reference/FEATURES.md is stale, without writing")
+    mode.add_argument("--write-docs", action="store_true", help="Regenerate docs/reference/FEATURES.md")
     mode.add_argument("--json", action="store_true", help="Print the complete JSON inventory")
     mode.add_argument("--search", metavar="TERM", help="Print matching entries as JSON")
     mode.add_argument("--output", type=Path, help="Export JSON (default quality-reports/feature-inventory.json)")
@@ -202,7 +202,7 @@ def main():
     elif args.check:
         check_transport(inv)
         if not DOC.is_file() or DOC.read_text(encoding="utf-8") != markdown(inv):
-            parser.error("Stale FEATURES.md. Run python scripts/Build-FeatureInventory.py --write-docs")
+            parser.error("Stale docs/reference/FEATURES.md. Run python scripts/Build-FeatureInventory.py --write-docs")
         print(encode(inv["counts"]), end="")
     elif args.write_docs:
         DOC.write_text(markdown(inv), encoding="utf-8", newline="\n")

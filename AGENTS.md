@@ -8,7 +8,7 @@
 
 ## Feature discovery and review
 
-Start with FEATURES.md. Use `python scripts/Build-FeatureInventory.py --search TERM` for JSON discovery.
+Start with docs/reference/FEATURES.md. Use `python scripts/Build-FeatureInventory.py --search TERM` for JSON discovery.
 For interface changes, update the owning registry and run `python scripts/Build-FeatureInventory.py --write-docs` followed by `--check`.
 A listed action still requires its runtime permissions. Keep personal data out of schemas and fixtures.
 Check for overlapping PRs, preserve unique work and verify failing jobs against the current base before closing obsolete proposals.

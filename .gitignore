@@ -25,11 +25,13 @@
 !/tools/
 !/tools/sync_launcher.py
 
-!/APP_CONTROL.md
+!/docs/
+!/docs/reference/
+!/docs/reference/APP_CONTROL.md
 
 !/scripts/
 !/scripts/Build-FeatureInventory.py
-!/FEATURES.md
+!/docs/reference/FEATURES.md
 !/.github/PULL_REQUEST_TEMPLATE.md
 !/desktop/
 !/desktop/launcher.go

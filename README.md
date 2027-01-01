@@ -1,5 +1,7 @@
 # LLM Autotune Bot
 
+[![Latest release](https://img.shields.io/github/v/release/oktay-du/llm-autotune-bot)](https://github.com/oktay-du/llm-autotune-bot/releases/latest) [![Downloads](https://img.shields.io/github/downloads/oktay-du/llm-autotune-bot/total)](https://github.com/oktay-du/llm-autotune-bot/releases) [![Quality](https://github.com/oktay-du/llm-autotune-bot/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/oktay-du/llm-autotune-bot/actions/workflows/quality.yml) [![Security](https://github.com/oktay-du/llm-autotune-bot/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/oktay-du/llm-autotune-bot/actions/workflows/security.yml)
+
 [![LLM Autotune Bot · Auto-tune GGUF models on your PC](docs/images/llm-cover.png)](https://oktay-du.github.io/llm-autotune-bot/)
 
 **Auto-tune GGUF models on your PC.** Compare llama.cpp settings on the same prompt. Check speed, memory use and answer quality, then launch the profile you tested.
@@ -10,7 +12,7 @@
 
 ![LLM Autotune Bot desktop tour showing model studio, hugging face search, benchmark & tuning, settings](docs/images/llm-tour.gif)
 
-[Get started](#get-started) · [Desktop gallery](#desktop-gallery) · [Feature inventory](FEATURES.md) · [CLI and MCP](APP_CONTROL.md) · [License](LICENSE)
+[Get started](#get-started) · [Desktop gallery](#desktop-gallery) · [Feature inventory](docs/reference/FEATURES.md) · [CLI and MCP](docs/reference/APP_CONTROL.md) · [License](LICENSE)
 
 ## Compare configurations
 
@@ -278,4 +280,4 @@ Use the schema of models.download with the selected repo, revision, filename and
 
 Use `capabilities` to discover portable commands and `schema` for their arguments.
 Use `mcp-config --namespaced` when combining several servers in one client.
-[CLI and MCP reference, local model configuration and error codes](APP_CONTROL.md).
+[CLI and MCP reference, local model configuration and error codes](docs/reference/APP_CONTROL.md).

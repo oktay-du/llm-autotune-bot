@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Verify the approved application and rebuild on engine change
-        uses: oktay-du/SharedSetup/.github/actions/refresh@41ebac49cffe7a05bc80833e0739105c5a4a7b93
+        uses: oktay-du/SharedSetup/.github/actions/refresh@fe2b00e65c33b32327cdcd59173ead28b5777315
         with:
           token: ${{ github.token }}
           force: ${{ inputs.force && 'true' || 'false' }}

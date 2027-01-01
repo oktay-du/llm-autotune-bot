@@ -14,11 +14,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import __version__, control, desktop_update, lab, suite, torch_env
-from .cli import executable_default
-from .desktop_ui import PAGE, SECTIONS
 from .gpu_state import windows_powershell
 from .ui_language import MESSAGES, language, t
 from .ui_language import select as select_language
+
+
+def executable_default():
+    from .cli import executable_default as find
+
+    return find()
 
 
 def choose(kind):
@@ -99,28 +103,33 @@ def access(zoom=None, contrast=None, reduce=None):
     if zoom is None:
         try:
             return json.loads(file.read_text("utf8"))
-        except (OSError,ValueError):
+        except (OSError, ValueError):
             return default
-    if zoom not in (100,125,150,175,200) or type(contrast) is not bool or type(reduce) is not bool:
+    if zoom not in (100, 125, 150, 175, 200) or type(contrast) is not bool or type(reduce) is not bool:
         raise ValueError(t("Invalid display option"))
-    value = dict(zoom=zoom,contrast=contrast,reduce=reduce)
-    file.parent.mkdir(parents=True,exist_ok=True)
-    lab.atomic_json(file,value)
+    value = dict(zoom=zoom, contrast=contrast, reduce=reduce)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    lab.atomic_json(file, value)
     return value
 
 
 def status():
+    from .app_control_v1 import runtime_status, shared_setup_v3
+    from .desktop_ui import SECTIONS
+
     return dict(
         version=__version__,
         language=language(),
         installation=desktop_update.installation(),
         service=lab.service_status(),
-        navigation=os.getenv("APP_CONTROL_NAVIGATION")=="desktop",
+        navigation=os.getenv("APP_CONTROL_NAVIGATION") == "desktop",
         matrix=matrix_setting(),
         access=access(),
         report=os.getenv("LLM_SSDIAG_REPORT"),
         folder=str(control.models()),
         server=executable_default(),
+        pythonRuntime=runtime_status(),
+        sharedSetupV3=shared_setup_v3(),
         torch=bool(torch_env.APPROVED),
         profile=torch_env.PROFILE,
         comfy=bool(os.getenv("LLM_COMFY_WORKFLOW")),
@@ -138,7 +147,9 @@ def dispatch(action, params):
     if action == "update.check":
         return desktop_update.update("check")
     if action == "update.install":
-        return desktop_update.update("install", target=params.get("target"), review_id=params.get("review_id"), confirmed=params.get("confirmed"))
+        return desktop_update.update(
+            "install", target=params.get("target"), review_id=params.get("review_id"), confirmed=params.get("confirmed")
+        )
     if action == "accessibility":
         return access(**params)
     if action == "benchmark.series":
@@ -182,6 +193,7 @@ def dispatch(action, params):
         return sorted(result, key=lambda r: r["time"], reverse=True)
     if action == "benchmark.evaluate":
         from .evaluations import evaluate
+
         return evaluate(**params)
     if action == "benchmark.run":
         if params.get("gemm") and not torch_env.APPROVED:
@@ -192,6 +204,8 @@ def dispatch(action, params):
         raise ValueError(t("Unknown action."))
     data = control.build().call(action, params)
     if action == "models.local":
+        if not isinstance(data, list) or not all(isinstance(row, dict) for row in data):
+            raise ValueError("Invalid local model inventory")
         return [
             {k: v for k, v in r.items() if k in ("name", "path", "filename", "role", "size_bytes", "architecture", "context")}
             for r in data
@@ -208,11 +222,20 @@ class Studio(ThreadingHTTPServer):
         self.secret = secrets.token_urlsafe(32)
         self.origin = f"http://127.0.0.1:{self.server_port}"
         self.last = time.monotonic()
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.reads = ThreadPoolExecutor(max_workers=1, thread_name_prefix="studio-read")
         self.busy = threading.Lock()
         from .desktop_session import Navigation
+
         self.navigation = Navigation()
         self.done = False
         self.timeout = 1
+
+    def server_close(self):
+        if hasattr(self, "reads"):
+            self.reads.shutdown(wait=True, cancel_futures=True)
+        super().server_close()
 
     def get_request(self):
         connection, addr = super().get_request()
@@ -221,7 +244,9 @@ class Studio(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
+    disable_nagle_algorithm = True
+
+    def log_message(self, format, *args):
         pass
 
     def reply(self, data, code=200, nonce=""):
@@ -236,21 +261,28 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Security-Policy",
             f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         )
+        self.send_header("Connection", "close")
+        self.close_connection = True
         self.end_headers()
-        for pos in range(0, len(body), 32768):
-            self.wfile.write(body[pos : pos + 32768])
+        # Use bounded writes for the full, localized UI on Windows loopback.
+        for offset in range(0, len(body), 16384):
+            self.wfile.write(body[offset : offset + 16384])
+        self.wfile.flush()
 
     def do_GET(self):
-        if self.path != "/" or "http://" + self.headers.get("Host", "") != self.server.origin:
+        from .desktop_ui import PAGE
+
+        if not isinstance(self.server, Studio) or self.path != "/" or "http://" + self.headers.get("Host", "") != self.server.origin:
             return self.reply({}, 404)
         nonce = secrets.token_urlsafe(20)
-        catalog = json.dumps([language(),MESSAGES],ensure_ascii=True).replace("<",r"\u003c")
-        self.reply(PAGE.replace("__NONCE__", nonce).replace("__UI_CATALOG__",catalog), nonce=nonce)
+        catalog = json.dumps([language(), MESSAGES], ensure_ascii=True).replace("<", r"\u003c")
+        self.reply(PAGE.replace("__NONCE__", nonce).replace("__UI_CATALOG__", catalog), nonce=nonce)
 
     def do_POST(self):
         s = self.server
         if (
-            self.path != "/api"
+            not isinstance(s, Studio)
+            or self.path != "/api"
             or self.headers.get("Origin") != s.origin
             or "http://" + self.headers.get("Host", "") != s.origin
             or self.headers.get("Content-Type") != "application/json"
@@ -277,9 +309,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError(t("Invalid input."))
             s.last = time.monotonic()
             if key == "navigation.poll":
-                return self.reply({"result":s.navigation.poll(args["route"],args.get("ack"),s.busy.locked())})
-            if key in ("benchmark.progress","benchmark.cancel"):
-                return self.reply({"result":control.build().call(key,args)})
+                return self.reply({"result": s.navigation.poll(args["route"], args.get("ack"), s.busy.locked())})
+            if key in ("benchmark.progress", "benchmark.cancel"):
+                return self.reply({"result": control.build().call(key, args)})
             if key == "ping":
                 return self.reply({"result": True})
             if not s.busy.acquire(False):
@@ -289,7 +321,12 @@ class Handler(BaseHTTPRequestHandler):
                     s.done = True
                     result = True
                 else:
-                    result = dispatch(key, args)
+                    if key in ("models.local", "benchmark.list", "benchmark.compare", "models.recommend"):
+                        from contextvars import copy_context
+
+                        result = s.reads.submit(copy_context().run, dispatch, key, args).result()
+                    else:
+                        result = dispatch(key, args)
                     if key == "update.install" and result.get("state") == "handoff":
                         s.done = True
             finally:
@@ -312,8 +349,17 @@ def run():
         if not opened and os.name == "nt":
             import ctypes
 
-            ctypes.windll.user32.MessageBoxW(None, (t("Open the private link in your local browser:")+" ") + url, "LLM Autotune Bot", 0)
+            ctypes.windll.user32.MessageBoxW(None, (t("Open the private link in your local browser:") + " ") + url, "LLM Autotune Bot", 0)
         elif not opened:
             print(t("Open private link in local browser:"), url, flush=True)
         while not app.done and (app.busy.locked() or time.monotonic() - app.last < 180):
             app.handle_request()
+
+
+def __getattr__(name):
+    # Preserve the module-level view API without loading HTML for CLI calls.
+    if name in ("PAGE", "SECTIONS"):
+        from . import desktop_ui
+
+        return getattr(desktop_ui, name)
+    raise AttributeError(name)

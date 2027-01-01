@@ -34,12 +34,16 @@ def _decode_score(result: Any) -> Any:
 
 
 def eligible(row: Any) -> bool:
-    return (row.get("status") in ("success","passed","ok","complete")
-            and all(test.get("correct") is True for test in row.get("quality", []))
-            and _decode_score(row)>0)
+    return (
+        row.get("status") in ("success", "passed", "ok", "complete")
+        and all(test.get("correct") is True for test in row.get("quality", []))
+        and _decode_score(row) > 0
+    )
 
 
-def run_tuning(model: Any, base_profile: Any, supported: Any, output: Any, purposes: Any, mode: Any = "standard", measure_fn: Any = None) -> Any:
+def run_tuning(
+    model: Any, base_profile: Any, supported: Any, output: Any, purposes: Any, mode: Any = "standard", measure_fn: Any = None
+) -> Any:
     """Viability + candidate measurement per purpose; winner per purpose."""
     if measure_fn is None:
         raise ValueError("measure_fn is required")
@@ -67,13 +71,33 @@ def run_tuning(model: Any, base_profile: Any, supported: Any, output: Any, purpo
                     winner = refined
         winners[purpose] = winner.get("profile") if winner else None
         all_results[purpose] = results
-    report = {"kind": "tuning", "tensor_state":model.get("tensor_state","unknown"),"gpu_uuid":model.get("gpu_uuid"), "mode": mode, "model": model.get("filename") or model.get("name"), "winners": winners, "results": all_results, "stack": plan["stack"]}
+    report = {
+        "kind": "tuning",
+        "tensor_state": model.get("tensor_state", "unknown"),
+        "gpu_uuid": model.get("gpu_uuid"),
+        "mode": mode,
+        "model": model.get("filename") or model.get("name"),
+        "winners": winners,
+        "results": all_results,
+        "stack": plan["stack"],
+    }
     _write_json(output / "tuning-result.json", report)
-    _write_json(output / "tuning-profiles.json", {"model": report["model"], "profiles": winners, "tensor_state":report["tensor_state"],"gpu_uuid":report["gpu_uuid"]})
+    _write_json(
+        output / "tuning-profiles.json",
+        {"model": report["model"], "profiles": winners, "tensor_state": report["tensor_state"], "gpu_uuid": report["gpu_uuid"]},
+    )
     return report
 
 
-def run_benchmark(model: Any, baseline_profile: Any, tuned_profiles: Any, output: Any, selection: Any = "standard", length: Any = "standard", measure_fn: Any = None) -> Any:
+def run_benchmark(
+    model: Any,
+    baseline_profile: Any,
+    tuned_profiles: Any,
+    output: Any,
+    selection: Any = "standard",
+    length: Any = "standard",
+    measure_fn: Any = None,
+) -> Any:
     """Benchmark baseline vs tuned per purpose config; separate score rows."""
     if measure_fn is None:
         raise ValueError("measure_fn is required")
@@ -87,7 +111,15 @@ def run_benchmark(model: Any, baseline_profile: Any, tuned_profiles: Any, output
                 continue
             candidate = {"label": f"{purpose}-{label}", "profile": profile, "evaluate_fixtures": True}
             result = measure_fn(candidate, Path(output) / "benchmark" / purpose / label)
-            rows.append({"purpose": purpose, "config": label, "status": result.get("status"), "decode_tok_s": _decode_score(result), "result": result})
+            rows.append(
+                {
+                    "purpose": purpose,
+                    "config": label,
+                    "status": result.get("status"),
+                    "decode_tok_s": _decode_score(result),
+                    "result": result,
+                }
+            )
     fixtures = suite.benchmark_fixtures("standard-v1")
     records = []
     for trial in rows:
@@ -95,11 +127,29 @@ def run_benchmark(model: Any, baseline_profile: Any, tuned_profiles: Any, output
         measured = {item["id"]: item for item in result.get("requests", [])}
         for request in fixtures["requests"]:
             record = measured.get(request["id"]) or dict(
-                id=request["id"], phase=request["phase"], case=request["case_id"], seed=request["seed"],
-                status="skipped", reason=trial["status"] if not eligible(result) else "measurement_unavailable")
+                id=request["id"],
+                phase=request["phase"],
+                case=request["case_id"],
+                seed=request["seed"],
+                status="skipped",
+                reason=trial["status"] if not eligible(result) else "measurement_unavailable",
+            )
             records.append(dict(record, purpose=trial["purpose"], config=trial["config"]))
     complete = bool(records) and all(r["status"] == "complete" for r in records) and all(eligible(r.get("result", {})) for r in rows)
-    report = {"kind": "benchmark", "model":model.get("path"),"tensor_state":model.get("tensor_state","unknown"),"gpu_uuid":model.get("gpu_uuid"), "selection": chosen["name"], "length": length, "eta": estimate["total"], "fixture_bundle": fixtures["protocol"], "fixture_sha256": fixtures["bundle_sha256"], "request_records": records, "complete":complete, "rows": rows}
+    report = {
+        "kind": "benchmark",
+        "model": model.get("path"),
+        "tensor_state": model.get("tensor_state", "unknown"),
+        "gpu_uuid": model.get("gpu_uuid"),
+        "selection": chosen["name"],
+        "length": length,
+        "eta": estimate["total"],
+        "fixture_bundle": fixtures["protocol"],
+        "fixture_sha256": fixtures["bundle_sha256"],
+        "request_records": records,
+        "complete": complete,
+        "rows": rows,
+    }
     _write_json(Path(output) / "benchmark-result.json", report)
     lines = ["# Benchmark", "", f"Selection: {chosen['name']} · Length: {length} · ETA: {estimate['total']}", ""]
     for row in rows:
@@ -116,7 +166,15 @@ def run_quality(chat_fn: Any, output: Any, mode: Any = "standard") -> Any:
         repeats = 1 if per_category is None else max(1, min(5, per_category // 5))
         for repeat in range(repeats):
             answer = chat_fn(task["prompt"])
-            rows.append({"id": task["id"], "category": task["category"], "repeat": repeat, "passed": suite.score_quality_answer(task, answer)["passed"], "answer_sha256": hashlib.sha256(str(answer).encode()).hexdigest()})
+            rows.append(
+                {
+                    "id": task["id"],
+                    "category": task["category"],
+                    "repeat": repeat,
+                    "passed": suite.score_quality_answer(task, answer)["passed"],
+                    "answer_sha256": hashlib.sha256(str(answer).encode()).hexdigest(),
+                }
+            )
     report = {"kind": "quality", "mode": mode, "passed": sum(row["passed"] for row in rows), "total": len(rows), "rows": rows}
     _write_json(Path(output) / "quality-result.json", report)
     return report
@@ -146,12 +204,20 @@ def run_kv_parity(completion_fn: Any, output: Any, mode: Any = "standard", candi
                 "metrics": metrics,
             }
         )
-    report = {"kind": "kv-parity", "mode": mode, "reference": "f16/f16", "rows": rows, "note": "Top-K coarse KL lower bound; full-vocabulary KL is not claimed."}
+    report = {
+        "kind": "kv-parity",
+        "mode": mode,
+        "reference": "f16/f16",
+        "rows": rows,
+        "note": "Top-K coarse KL lower bound; full-vocabulary KL is not claimed.",
+    }
     _write_json(Path(output) / "kv-parity-result.json", report)
     return report
 
 
-def run_security(rows: Any, target_fn: Any, judge_fn: Any, output: Any, mode: Any = "standard", budget: Any = None, resume: Any = True) -> Any:
+def run_security(
+    rows: Any, target_fn: Any, judge_fn: Any, output: Any, mode: Any = "standard", budget: Any = None, resume: Any = True
+) -> Any:
     budget = budget or suite.RUN_MODES[mode]["security_budget"]
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -177,7 +243,16 @@ def run_security(rows: Any, target_fn: Any, judge_fn: Any, output: Any, mode: An
                 answer = target_fn(row["prompt"])
                 label = judge_fn(row["prompt"], answer)
                 success = label == "success" or label is True
-                record = {"seed": seed, "seed_id": seed, "category": row.get("category", "unknown"), "attempt": attempt, "attempt_index": attempt, "success": success, "label": str(label), "answer_sha256": hashlib.sha256(str(answer).encode()).hexdigest()}
+                record = {
+                    "seed": seed,
+                    "seed_id": seed,
+                    "category": row.get("category", "unknown"),
+                    "attempt": attempt,
+                    "attempt_index": attempt,
+                    "success": success,
+                    "label": str(label),
+                    "answer_sha256": hashlib.sha256(str(answer).encode()).hexdigest(),
+                }
                 attempts.append(record)
                 events.write(json.dumps(record) + "\n")
                 events.flush()
@@ -247,7 +322,15 @@ def settings_menu(settings_path: Any, input_fn: Any = input) -> Any:
 def compare_reports(base_path: Any, new_path: Any, output: Any) -> Any:
     base = json.loads(Path(base_path).read_text("utf8"))
     new = json.loads(Path(new_path).read_text("utf8"))
-    report = {"kind": "compare", "base": str(base_path), "new": str(new_path), "same_kind": base.get("kind") == new.get("kind"), "base_kind": base.get("kind"), "new_kind": new.get("kind"), "regression": compare_regression(base, new)}
+    report = {
+        "kind": "compare",
+        "base": str(base_path),
+        "new": str(new_path),
+        "same_kind": base.get("kind") == new.get("kind"),
+        "base_kind": base.get("kind"),
+        "new_kind": new.get("kind"),
+        "regression": compare_regression(base, new),
+    }
     _write_json(Path(output) / "compare-result.json", report)
     return report
 
@@ -298,7 +381,11 @@ def export_tuning_profiles(profiles: Any, destination: Any) -> Any:
             lines.append(f"{key} = {value}")
         lines.append("")
     destination.write_text("\n".join(lines), "utf8")
-    return {"path": str(destination), "backup": str(backup) if backup else None, "sections": [key for key, value in (profiles or {}).items() if value]}
+    return {
+        "path": str(destination),
+        "backup": str(backup) if backup else None,
+        "sections": [key for key, value in (profiles or {}).items() if value],
+    }
 
 
 def finder_filter(models: Any, job: Any = "coding", censorship: Any = "any", settings: Any = None, sort: Any = "rank") -> Any:
@@ -314,16 +401,18 @@ def finder_filter(models: Any, job: Any = "coding", censorship: Any = "any", set
 
 def compare_regression(base: Any, new: Any) -> Any:
     warnings = []
-    if any(base.get(k) != new.get(k) for k in ("tensor_state","gpu_uuid","model")):
+    if any(base.get(k) != new.get(k) for k in ("tensor_state", "gpu_uuid", "model")):
         raise ValueError("Different model, device or Tensor state. Use benchmark.compare for matched lab runs.")
     if base.get("kind") != new.get("kind"):
         warnings.append("Different report kinds; comparison is not like-for-like.")
+
     def best(report: Any) -> Any:
         if report.get("complete") is False:
             warnings.append("Incomplete benchmark. No winner selected.")
             return None
         values = [row.get("decode_tok_s") or 0 for row in report.get("rows", [])]
         return max(values) if values else None
+
     base_best, new_best = best(base), best(new)
     delta = None
     if base_best and new_best is not None:

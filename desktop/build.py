@@ -35,7 +35,7 @@ def pack(files):
 
 
 files = contents("python.zip")
-files["python312._pth"] = b"python312.zip\n.\nLib/site-packages\n"
+files["python314._pth"] = b"python314.zip\n.\nLib/site-packages\n"
 for name in pins:
     if name.endswith(".whl"):
         files.update(contents(name, dest="Lib/site-packages/"))

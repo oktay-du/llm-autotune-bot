@@ -21,7 +21,7 @@ class WindowsSetupTests(unittest.TestCase):
             script = root / "Start.ps1"
             source = LAUNCHER.read_text(encoding="utf-8-sig")
             source = source.replace("[Environment]::GetFolderPath('LocalApplicationData')", "$PSScriptRoot")
-            source = source.replace(r"Join-Path $root 'env\Scripts\python.exe'", "$env:TEST_PYTHON")
+            source = source.replace(r"Join-Path $root 'env314\Scripts\python.exe'", "$env:TEST_PYTHON")
             self.assertIn("$root = Join-Path ($PSScriptRoot)", source)
             self.assertIn("$python = $env:TEST_PYTHON", source)
             script.write_text(source, encoding="utf-8-sig")

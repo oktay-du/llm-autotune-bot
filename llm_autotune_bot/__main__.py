@@ -1,10 +1,7 @@
 import sys
 from pathlib import Path
 
-from rich.console import Console
-
 from .app_control_v1 import ACTIONS
-from .cli import main
 
 
 def run():
@@ -34,6 +31,14 @@ def run():
                 str(Path(__file__).resolve().parents[1]),
             ]
             return build().cli(sys.argv[1:], entry)
+        if sys.argv[1:] == ["--demo"]:
+            from rich.console import Console
+
+            from .overview import show_demo
+
+            return show_demo(Console())
+        from .cli import main
+
         main()
     except (EOFError, KeyboardInterrupt):
         return 130
@@ -47,9 +52,28 @@ def run():
         AttributeError,
         IndexError,
     ) as exc:
+        from rich.console import Console
+
         Console(stderr=True).print(str(exc), markup=False, style="red")
         return 1
 
 
 if __name__ == "__main__":
+    from .app_control_v1 import prefer_registered_python
+
+    if sys.argv[1:2] == ["--shared-python"]:
+        import os
+
+        if len(sys.argv) < 4 or not Path(sys.argv[2]).is_absolute():
+            raise SystemExit("Use --shared-python ABSOLUTE_PYTHON_PATH COMMAND")
+        os.environ["APP_CONTROL_SHARED_PYTHON"] = sys.argv[2]
+        del sys.argv[1:3]
+    prefer_registered_python("llm_autotune_bot", Path(__file__).resolve().parents[1])
+    if sys.argv[1:] == ["--runtime-local"]:
+        import json
+
+        from .app_control_v1 import local_instance
+
+        print(json.dumps(local_instance()))
+        raise SystemExit(0)
     raise SystemExit(run())

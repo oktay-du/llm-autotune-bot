@@ -58,7 +58,7 @@ def compare_files(console, base, candidate):
     compared = 0
     for key in old.keys() & new.keys():
         x, y = old[key], new[key]
-        if x.get("tensor_state","unknown") != y.get("tensor_state","unknown"):
+        if x.get("tensor_state", "unknown") != y.get("tensor_state", "unknown"):
             raise ValueError("Different Tensor states. Use benchmark.compare for matched lab runs.")
         if x.get("status") != "success" or y.get("status") != "success":
             continue
@@ -91,9 +91,7 @@ def compare_files(console, base, candidate):
                 compared += 1
             continue
         continue
-    console.print(
-        f"  Compared {compared} profiles. Unmatched or invalid: {len(old.keys() | new.keys()) - compared}."
-    )
+    console.print(f"  Compared {compared} profiles. Unmatched or invalid: {len(old.keys() | new.keys()) - compared}.")
     if not compared:
         raise ValueError("No matching successful measurements found.")
 
@@ -138,9 +136,7 @@ def paired(old, new):
             ("decode_ms", "Output time", "ms", -1),
         ]:
             series = [[point.get(field) for point in values[k]] for values in (left, right)]
-            if all(series) and all(
-                type(t) in (int, float) and isfinite(t) for array in series for t in array
-            ):
+            if all(series) and all(type(t) in (int, float) and isfinite(t) for array in series for t in array):
                 scale = 1000 if field == "seconds_per_token" else 1
                 add(
                     f"{name} · {k[0]} in / {k[1]} out / {k[2]} cached",
@@ -162,13 +158,11 @@ def compare(console, name, pairs, demo):
             unit,
             f"{x:,.2f}",
             f"{y:,.2f}",
-            f"{y-x:+.3f}",
+            f"{y - x:+.3f}",
             Text("—" if not direction else f"{gain:+.1f}%", style=MINT if gain > 0 else "#ffad94" if gain < 0 else DIM),
         )
     console.print(tab)
-    console.print(
-        Text("  Positive means better. Rates and durations are scored separately.", style=DIM)
-    )
+    console.print(Text("  Positive means better. Rates and durations are scored separately.", style=DIM))
     console.print()
 
 
@@ -199,9 +193,7 @@ def demo_overview(console):
             padding=(0, 2),
         )
     )
-    console.print(
-        Text("  Example only. No models are loaded and no profiles are written.", style=DIM)
-    )
+    console.print(Text("  Example only. No models are loaded and no profiles are written.", style=DIM))
     console.print()
 
 

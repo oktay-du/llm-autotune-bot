@@ -209,7 +209,9 @@ def render(state: Any) -> Any:
         if state.screen == "models":
             box = "[x]" if item["name"] in state.selected else "[ ]"
             role = str(item.get("role", "model")).replace("-", " ").title()
-            tuning = "No tuning profile yet" if item.get("tuning_status") == "missing" else f"Tuning: {item.get('tuning_status', 'unknown')}"
+            tuning = (
+                "No tuning profile yet" if item.get("tuning_status") == "missing" else f"Tuning: {item.get('tuning_status', 'unknown')}"
+            )
             next_step = str(item.get("next_step", "-")).replace("-", " ").title()
             detail = f"Type: {role} · {tuning} · Next: {next_step}"
             lines.append(f"{pointer} {box} {item['name']}")

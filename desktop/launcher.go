@@ -73,7 +73,7 @@ func run() error {
 	if err = os.MkdirAll(state, 0700); err != nil {
 		return err
 	}
-	args := []string{"-I", "-B", "-X", "utf8", "-m", "llm_autotune_bot", "studio"}
+	args := []string{"-P", "-B", "-X", "utf8", "-m", "llm_autotune_bot", "studio"}
 	cli := len(os.Args) > 1 && os.Args[1] == "--cli"
 	if cli {
 		args = append(args[:6], os.Args[2:]...)
@@ -100,6 +100,17 @@ func run() error {
 			os.Setenv("LLM_LAB_HOME", old)
 		}
 	}
+	// The pinned python314._pth limits module search. -I would ignore PYTHON_JIT.
+	for _, item := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(item), "PYTHON") {
+			c.Env = append(c.Env, item)
+		}
+	}
+	jit := "1"
+	if os.Getenv("PYTHON_JIT") == "0" {
+		jit = "0"
+	}
+	c.Env = append(c.Env, "PYTHON_JIT="+jit)
 	return c.Run()
 }
 func main() {

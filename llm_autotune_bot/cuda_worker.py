@@ -1,6 +1,7 @@
 """Isolated matrix worker. Only stdlib and the selected environment's torch."""
 
 import json
+import os
 import statistics
 import sys
 
@@ -10,6 +11,8 @@ def test(index, expected, measure):
         import torch
     except (ImportError, OSError) as exc:
         raise RuntimeError(f"PyTorch is missing or cannot be loaded: {exc}") from exc
+    if os.getenv("APP_CONTROL_V3_CUDA") == "1" and (str(torch.__version__) != "2.17.0.dev20261228+cu135" or torch.version.cuda != "13.5"):
+        raise RuntimeError("The live PyTorch or CUDA build differs from the machine approval.")
     if not torch.version.cuda:
         raise RuntimeError("CPU-only PyTorch. This package has no CUDA support.")
     if not torch.cuda.is_available():
@@ -82,9 +85,43 @@ def benchmark(torch, dev):
             setattr(mat, k, value)
 
 
+def backend_info():
+    # A successful eager GEMM does not prove that Inductor used Triton.
+    import importlib.metadata
+    import platform
+
+    info = dict(
+        platform=sys.platform,
+        machine=platform.machine(),
+        interpreter=sys.executable,
+        backend="torch.cuda.eager",
+        tritonDistribution=None,
+        tritonImport=None,
+        tritonActive=False,
+        gil=getattr(sys, "_is_gil_enabled", lambda: True)(),
+    )
+    if sys.platform == "win32":
+        try:
+            info["tritonDistribution"] = importlib.metadata.version("triton-windows")
+            import triton
+
+            info["tritonImport"] = triton.__version__
+        except importlib.metadata.PackageNotFoundError:
+            pass
+        except Exception as exc:
+            info["tritonError"] = type(exc).__name__
+    return info
+
+
 if __name__ == "__main__":
     try:
         result = test(int(sys.argv[1]), sys.argv[2], sys.argv[3] == "measure")
+        jit = getattr(sys, "_jit", None)
+        result["python"] = sys.version.split()[0]
+        result["jitAvailable"] = bool(jit and jit.is_available())
+        if sys.argv[3] != "measure":
+            result.update(backend_info())
+        result["jitEnabled"] = bool(jit and jit.is_enabled())
         print(json.dumps({"result": result}, allow_nan=False))
     except Exception as exc:
         print(json.dumps({"error": str(exc)[:700]}))

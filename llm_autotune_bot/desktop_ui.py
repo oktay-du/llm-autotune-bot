@@ -400,8 +400,8 @@ body.large aside {position:static; width:100%;height:auto;}
 <div class="row"><button id="envScan" class="primary">Find environments</button><button id="envBrowse">Choose Python</button></div>
 <label for="envList">Detected runtimes · Versions from package metadata</label><select id="envList"><option value="">Scan first or enter a path</option></select>
 <label for="envPath">Trusted python.exe</label><div class="row"><input id="envPath"><button id="envProbe">Verify and use CUDA</button></div>
-<p id="envStatus">No GPU check in this session.</p><button id="envInstall">Install dedicated CUDA profile</button>
-<p>Windows x64 · Python 3.12 · PyTorch 2.9.1 with CUDA 12.8 · Several GB to download. At least 12 GiB of free space required. Drivers stay unchanged.</p></div><div class="box"><h2>Folders and programs</h2><div id="paths"></div><p>The model folder is saved locally. Server and report apply to this session. LLM_MODEL_HOME takes precedence on the next start.</p></div><div class="box"><h2>Optional components</h2><p>GGUF tests require a trusted CUDA build of llama-server.exe. Matrix tests need CUDA-enabled PyTorch. For ComfyUI, set LLM_COMFY_WORKFLOW to a reviewed API workflow.</p><a href="https://github.com/ggml-org/llama.cpp/releases" target="_blank" rel="noreferrer">Open llama.cpp releases →</a></div><div class="box"><h2>Update</h2>
+<p id="pythonRuntime" role="status"></p><p id="envStatus">No GPU check in this session.</p><button id="envInstall">Install dedicated CUDA profile</button>
+<p>Windows x64 · Python 3.14.11 · PyTorch 2.17.0.dev20261228 with CUDA 13.5 · Several GB to download. At least 12 GiB of free space required. Drivers stay unchanged.</p></div><div class="box"><h2>Folders and programs</h2><div id="paths"></div><p>The model folder is saved locally. Server and report apply to this session. LLM_MODEL_HOME takes precedence on the next start.</p></div><div class="box"><h2>Optional components</h2><p>GGUF tests require a trusted CUDA build of llama-server.exe. Matrix tests need CUDA-enabled PyTorch. For ComfyUI, set LLM_COMFY_WORKFLOW to a reviewed API workflow.</p><a href="https://github.com/ggml-org/llama.cpp/releases" target="_blank" rel="noreferrer">Open llama.cpp releases →</a></div><div class="box"><h2>Update</h2>
 <p id="update-version"></p><p>Check online for a new stable version. The download only starts after confirmation.</p>
 <div class="row"><button id="update-check" class="primary">Check for updates</button>
 <button id="update-install" disabled>Install update</button></div>
@@ -784,7 +784,9 @@ async function local() {
   files = await api("models.local");
   showFiles();
 }
+let renderGeneration = 0;
 function showFiles(){
+  const generation = ++renderGeneration;
   $("folder").textContent = config.folder;
   $("local").replaceChildren();
   if (!files.length)
@@ -793,7 +795,12 @@ function showFiles(){
       tr("No GGUF files found"),
       tr("Choose a folder containing .gguf files, such as the LM Studio folder, or download a model from Hugging Face. Subfolders are included."),
     );
-  for (const f of files) {
+  let cursor = 0;
+  function nextRows() {
+    if (generation !== renderGeneration) return;
+    const end = Math.min(cursor+40, files.length);
+    for (;cursor<end;cursor++){
+    const f = files[cursor];
     let b = box("local", f.name, giB(f.size_bytes) + " · " + f.role + " · " + f.path);
     if (f.role === "text")
       b.append(
@@ -804,6 +811,9 @@ function showFiles(){
         }),
       );
   }
+    if (cursor < files.length) requestAnimationFrame(nextRows);
+  }
+  nextRows();
   let list = files.filter((f) => f.role === "text").map((f) => [f.path, f.filename]);
   options("model", list, tr("No text model selected"));
   options("basis", list, tr("Choose model"));
@@ -863,6 +873,9 @@ async function scan() {
   ready();
 }
 function setup() {
+  const py=config.pythonRuntime;
+  const machine=config.sharedSetupV3;
+  if(py)$("pythonRuntime").textContent=["Python "+py.python,py.mode,py.jitEnabled?"JIT on":"JIT off",py.fallbackReason,machine && ("SharedSetup v3 · "+tr(machine.approval)+" · "+tr(machine.verified?"Runtime verified":"Runtime not verified"))].filter(Boolean).join(" · ");
   $("update-version").textContent = (tr("Version")+" ") + config.version + " · GitHub Releases · "+config.installation;
   $("version").textContent = tr("Local session · v") + config.version;
   for (let k of ["gemm", "image"]) {
@@ -920,20 +933,31 @@ function setPath(kind, path) {
 function showRun(id, data) {
   $(id).replaceChildren();
   let b = box(id, (tr("Measurement ·")+" ") + states()[data.tensor.state], data.run);
-  for (let t of data.llama?.trials || [])
-    b.append(
-      el(
-        "p",
-        (t.qualified ? tr("Eligible") : tr("Not qualified")) +
-          " · " +
-          (t.rates.decode_tok_s?.toFixed(2) ?? "–") +
-          (" "+tr("tokens/s · First response")+" ") +
-          (t.rates.ttft_s?.toFixed(3) ?? "–") +
-          " s",
-      ),
-    );
+  for (let t of data.llama?.trials || []) {
+    const fmt=(n,d=2)=>Number.isFinite(n)?n.toFixed(d):"–";
+    const speed=t.rates.decode_tok_s;
+    const quality=t.quality||[];
+    b.append(el("p",[
+      t.qualified ? tr("Eligible") : tr("Not qualified"),
+      "Decode "+fmt(speed)+" tok/s",
+      fmt(speed>0?1/speed:null,5)+" s/token",
+      "Prefill "+fmt(t.rates.prefill_tok_s)+" tok/s",
+      "TTFT "+fmt(t.rates.ttft_s,3)+" s",
+      tr("Load")+" "+fmt(t.load_s,3)+" s",
+      tr("Quality")+" "+(quality.length?quality.filter(q=>q.correct===true).length+"/"+quality.length:"–"),
+      "GPU · VRAM "+fmt(t.telemetry?.peak_vram_MiB,0)+" MiB · "+fmt(t.telemetry?.mean_W)+" W"
+    ].join(" · ")));
+  }
   if (data.llama?.winner)
     b.append(
+      button(tr("Export settings"),()=>job(tr("Export settings"),async()=>{
+        const profile=await api("benchmark.export",{run_id:data.run});
+        const link=el("a");
+        link.href=URL.createObjectURL(new Blob([JSON.stringify(profile,null,2)],{type:"application/json"}));
+        link.download="benchmark-settings.json";
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      })),
       button(tr("Go to server launch"), () => {
         $("winner").value = data.run;
         go("launch");

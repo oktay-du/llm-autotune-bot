@@ -1,0 +1,12 @@
+{
+  "appId": "llm",
+  "appVersion": "1.1.12",
+  "appSourceDigest": "489f526c9c21a81b1ad0091dd539c71a0cffdbd9979ba2b3652c7f18c2a2985d",
+  "profileDigest": "9a02266f5faed688dcef309ee5882d12ae8843a3bd898308fff227794417b4ba",
+  "payloadManifestDigest": "594150f2748e3b10f2c9d5a607ccb4e59736a56f73518aa389ce747a6ca0ff1c",
+  "setupVersion": "v2",
+  "setupDigest": "ae4ee28c659efdd6b86be05d7963a298085c35e5c28c849826bf063a462ddeeb",
+  "releaseDigest": "20f0a15ff538a1cf357650c1f1ef338d671fe5a5f34de6fb9a9b8a8bc17f5398",
+  "repository": "oktay-du/SharedSetup",
+  "baselineDigest": "14082ee6e19e37e4c06faeea8befc42877667cde2f4858eeae1b7f9f3567a9c8"
+}

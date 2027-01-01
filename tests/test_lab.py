@@ -54,7 +54,8 @@ class LabTests(unittest.TestCase):
         best = dict(profile=profile, qualified=True, signature=signature, telemetry={"peak_vram_MiB": 3200})
         record = dict(
             llama=dict(trials=[best], winner=signature, server_sha256=gpu_state.digest(self.model)),
-            tensor={"state": "unknown"}, device=GPU,
+            tensor={"state": "unknown"},
+            device=GPU,
         )
         run_id = "unknown-" + "b" * 32
         (self.path / run_id).mkdir()
@@ -179,8 +180,13 @@ class LabTests(unittest.TestCase):
 
     def test_combination_metrics(self):
         base = dict(label="baseline", qualified=True, rates={"decode_tok_s": 80}, telemetry={"peak_vram_MiB": 500})
-        extra = dict(label="addons", qualified=True, rates={"decode_tok_s": 100}, telemetry={"peak_vram_MiB": 700},
-                     samples=[dict(accepted=2, draft=4), dict(accepted=1, draft=1)])
+        extra = dict(
+            label="addons",
+            qualified=True,
+            rates={"decode_tok_s": 100},
+            telemetry={"peak_vram_MiB": 700},
+            samples=[dict(accepted=2, draft=4), dict(accepted=1, draft=1)],
+        )
         effect = lab.addon_effect([base, extra])
         self.assertEqual(effect["change_pct"]["decode_tok_s"], 25)
         self.assertEqual(effect["peak_vram_delta_MiB"], 200)
@@ -260,7 +266,7 @@ class AdmissionTests(unittest.TestCase):
             proc.assert_not_called()
 
     def test_interrupted_run_cannot_be_reused(self):
-        evidence = {"state": "unknown"}
+        evidence = {"state": "unknown", "boot": lab.psutil.boot_time(), "time": lab.time.time()}
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.dict(os.environ, LLM_LAB_HOME=folder),
@@ -281,6 +287,7 @@ class AdmissionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder, patch.object(Path, "home", return_value=Path(folder)):
             with ThreadPoolExecutor(max_workers=1) as pool:
+
                 def worker():
                     with lab.runtime.exclusive():
                         return True

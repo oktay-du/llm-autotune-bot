@@ -8,6 +8,15 @@ LANGUAGES = ("en", "de", "tr", "ar")
 NAMES = ("English", "Deutsch", "Türkçe", "العربية")
 # English key -> German, Turkish, Arabic
 MESSAGES = {
+    "Check runtime": ("Laufzeit prüfen", "Çalışma zamanını denetle", "فحص بيئة التشغيل"),
+    "Checking runtime": ("Laufzeit wird geprüft", "Çalışma zamanı denetleniyor", "جارٍ فحص بيئة التشغيل"),
+    "Runtime verified": ("Laufzeit bestätigt", "Çalışma zamanı doğrulandı", "تم التحقق من بيئة التشغيل"),
+    "Runtime not verified": ("Laufzeit nicht bestätigt", "Çalışma zamanı doğrulanmadı", "لم يتم التحقق من بيئة التشغيل"),
+    "approved": ("freigegeben", "onaylandı", "معتمد"),
+    "invalid": ("ungültig", "geçersiz", "غير صالح"),
+    "missing": ("fehlt", "eksik", "مفقود"),
+    "unsupported": ("nicht unterstützt", "desteklenmiyor", "غير مدعوم"),
+    "not-required": ("nicht erforderlich", "gerekli değil", "غير مطلوب"),
     "CPU-only PyTorch. This package has no CUDA support.": (
         "CPU-Version von PyTorch. Dieses Paket enthält kein CUDA.",
         "PyTorch yalnızca CPU için. Bu paket CUDA desteklemiyor.",
@@ -249,10 +258,10 @@ MESSAGES = {
         "لم يُفحص معالج الرسومات في هذه الجلسة.",
     ),
     "Install dedicated CUDA profile": ("Eigenes CUDA-Profil installieren", "Özel CUDA profili kur", "تثبيت ملف ضبط CUDA مستقل"),
-    "Windows x64 · Python 3.12 · PyTorch 2.9.1 with CUDA 12.8 · Several GB to download. At least 12 GiB of free space required. Drivers stay unchanged.": (
-        "Windows x64 · Python 3.12 · PyTorch 2.9.1 mit CUDA 12.8 · mehrere GB Download. Für das Profil werden mindestens 12 GiB freier Platz geprüft. Kein Treiberwechsel.",
-        "Windows x64 · Python 3.12 · CUDA 12.8 ile PyTorch 2.9.1 · Birkaç GB indirilir. En az 12 GiB boş alan gerekir. Sürücüler değişmez.",
-        "Windows x64 · Python 3.12 · PyTorch 2.9.1 مع CUDA 12.8 · التنزيل عدة غيغابايت. يلزم توفر 12 GiB على الأقل. لن تتغير برامج التشغيل.",
+    "Windows x64 · Python 3.14.11 · PyTorch 2.17.0.dev20261228 with CUDA 13.5 · Several GB to download. At least 12 GiB of free space required. Drivers stay unchanged.": (
+        "Windows x64 · Python 3.14.11 · PyTorch 2.17.0.dev20261228 mit CUDA 13.5 · mehrere GB Download. Für das Profil werden mindestens 12 GiB freier Platz geprüft. Kein Treiberwechsel.",
+        "Windows x64 · Python 3.14.11 · CUDA 13.5 ile PyTorch 2.17.0.dev20261228 · Birkaç GB indirilir. En az 12 GiB boş alan gerekir. Sürücüler değişmez.",
+        "Windows x64 · Python 3.14.11 · PyTorch 2.17.0.dev20261228 مع CUDA 13.5 · التنزيل عدة غيغابايت. يلزم توفر 12 GiB على الأقل. لن تتغير برامج التشغيل.",
     ),
     "Folders and programs": ("Verzeichnisse und Programme", "Klasörler ve programlar", "المجلدات والبرامج"),
     "The model folder is saved locally. Server and report apply to this session. LLM_MODEL_HOME takes precedence on the next start.": (

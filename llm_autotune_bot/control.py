@@ -33,8 +33,7 @@ def benchmark(**args):
 
 def search(**params):
     result = online.search(**params)
-    result["tensor"] = gs.guidance(params.get("gpu", 0))
-    return result
+    return {**result, "tensor": gs.guidance(params.get("gpu", 0))}
 
 
 def env_probe(gpu=0, profile="configured"):
@@ -51,7 +50,11 @@ def env_install(gpu=0):
 def studio_status():
     from .desktop import status
 
-    return status()
+    report = status()
+    for field in ("report", "folder", "server"):
+        report[field + "Configured"] = bool(report.get(field))
+        report[field] = None
+    return report
 
 
 def studio_configure(kind, path):
@@ -72,20 +75,61 @@ def build():
     from .desktop import access
     from .evaluations import cancel, evaluate, progress
 
-    app = Bridge("llm", ["home", "models", "hardware", "benchmark", "history", "deploy", "hub", "support", "compare", "best", "settings", "settings.update"])
-    app.add("appearance.language","Read the saved interface language and supported codes.",schema(),
-            lambda: {"language":ui_language.language(),"supported":list(ui_language.LANGUAGES)})
-    app.add("appearance.language-set","Save the interface language for the next desktop session.",
-            schema(language=list(ui_language.LANGUAGES),confirm="boolean"),ui_language.select,"write")
-    app.add("app.update.status", "Read the app version and stable GitHub release source.", schema(),
-            lambda: desktop_update.update("status"))
-    app.add("app.update.check", "Check GitHub Releases online for a stable Windows x64 update.",
-            schema(include_preview_="boolean"), lambda **kw: desktop_update.update("check", **kw), "online")
-    app.add("app.update.install", "Recheck, download, verify and open interactive Windows setup. User approval required.",
-            schema(target="string", review_id="string", confirmed="boolean", include_preview_="boolean"),
-            lambda **kw: desktop_update.update("install", **kw), "download")
-    app.add("appearance.accessibility","Read text size, contrast and motion preferences.", schema(),access)
-    app.add("appearance.accessibility-set","Save display preferences for the next desktop session.",schema(zoom="integer",contrast="boolean",reduce="boolean",confirm="boolean"),access,"write")
+    app = Bridge(
+        "llm",
+        [
+            "home",
+            "models",
+            "hardware",
+            "benchmark",
+            "history",
+            "deploy",
+            "hub",
+            "support",
+            "compare",
+            "best",
+            "settings",
+            "settings.update",
+        ],
+    )
+    app.add(
+        "appearance.language",
+        "Read the saved interface language and supported codes.",
+        schema(),
+        lambda: {"language": ui_language.language(), "supported": list(ui_language.LANGUAGES)},
+    )
+    app.add(
+        "appearance.language-set",
+        "Save the interface language for the next desktop session.",
+        schema(language=list(ui_language.LANGUAGES), confirm="boolean"),
+        ui_language.select,
+        "write",
+    )
+    app.add(
+        "app.update.status", "Read the app version and stable GitHub release source.", schema(), lambda: desktop_update.update("status")
+    )
+    app.add(
+        "app.update.check",
+        "Check GitHub Releases online for a stable Windows x64 update.",
+        schema(include_preview_="boolean"),
+        lambda **kw: desktop_update.update("check", **kw),
+        "online",
+    )
+    app.add(
+        "app.update.install",
+        "Recheck, download, verify and open interactive Windows setup. User approval required.",
+        schema(target="string", review_id="string", confirmed="boolean", include_preview_="boolean"),
+        lambda **kw: desktop_update.update("install", **kw),
+        "download",
+    )
+    app.add("appearance.accessibility", "Read text size, contrast and motion preferences.", schema(), access)
+    app.add(
+        "appearance.accessibility-set",
+        "Save display preferences for the next desktop session.",
+        schema(zoom="integer", contrast="boolean", reduce="boolean", confirm="boolean"),
+        access,
+        "write",
+    )
     app.add("appearance.matrix", "Read the saved Matrix background setting.", schema(), matrix_setting)
     app.add(
         "appearance.matrix-set",
@@ -158,11 +202,29 @@ def build():
         schema(),
         lambda: sorted(f.parent.name for f in lab.root().glob("*/measurement.json")),
     )
-    app.add("models.service","Verify the PID, creation time and command of the last launched server.",schema(),lab.service_status)
-    app.add("benchmark.progress","Read the active evaluation and completed steps.",schema(),progress)
-    app.add("benchmark.cancel","Request cooperative cancellation by job ID.",schema(job_id=S,confirm=B),cancel,"write")
-    app.add("benchmark.evaluate","Run a model evaluation using a dedicated local server.",schema(kind=["quality","security","kv"],model=S,gpu_=I,mode_=list(suite.RUN_MODES),confirm=B),lambda **kw:evaluate(confirm=True,**kw),"measure")
-    app.add("benchmark.series","Compare independent pairs supplied as a JSON list of run ID pairs.",schema(pairs=S,confirm=B),lambda pairs:lab.series(json.loads(pairs)),"write")
+    app.add(
+        "benchmark.export",
+        "Export portable benchmark settings with asset fingerprints. Excludes local paths, prompts, device identifiers and credentials.",
+        schema(run_id=S),
+        lab.portable_config,
+    )
+    app.add("models.service", "Verify the PID, creation time and command of the last launched server.", schema(), lab.service_status)
+    app.add("benchmark.progress", "Read the active evaluation and completed steps.", schema(), progress)
+    app.add("benchmark.cancel", "Request cooperative cancellation by job ID.", schema(job_id=S, confirm=B), cancel, "write")
+    app.add(
+        "benchmark.evaluate",
+        "Run a model evaluation using a dedicated local server.",
+        schema(kind=["quality", "security", "kv"], model=S, gpu_=I, mode_=list(suite.RUN_MODES), confirm=B),
+        lambda **kw: evaluate(confirm=True, **kw),
+        "measure",
+    )
+    app.add(
+        "benchmark.series",
+        "Compare independent pairs supplied as a JSON list of run ID pairs.",
+        schema(pairs=S, confirm=B),
+        lambda pairs: lab.series(json.loads(pairs)),
+        "write",
+    )
     app.add("benchmark.read", "Read a completed measurement.", schema(run_id=S), lab.load)
     app.add(
         "benchmark.compare",
@@ -211,9 +273,9 @@ def studio():
     out = Console()
     while True:
         out.print(
-            "[bold]Model lab[/] · 1 Local · 2 Hugging Face · 3 GPU scan · 4 Release evidence · 5 Benchmark · 6 Compare · 7 Launch · 8 Recommendations · 0 Back"
+            "[bold]Model lab[/] · 1 Local · 2 Hugging Face · 3 GPU scan · 4 Release evidence · 5 Benchmark · 6 Compare · 7 Launch · 8 Recommendations · 9 Export settings · 0 Back"
         )
-        choice = Prompt.ask("Action", choices=list("012345678"), default="0")
+        choice = Prompt.ask("Action", choices=list("0123456789"), default="0")
         if choice == "0":
             return
         try:
@@ -226,13 +288,17 @@ def studio():
                 purpose = Prompt.ask("Purpose", choices=list(suite.PURPOSES), default="coding")
                 gpu = IntPrompt.ask("GPU index", default=0)
                 advice = gs.guidance(gpu)
+                refs = advice["project_references"]
+                reference = refs[0] if isinstance(refs, list) and refs else "No project reference"
                 out.print(
                     "Tensor A/B",
                     advice["state"],
-                    advice["project_references"][0],
+                    reference,
                     "· use 4 to review device evidence",
                 )
                 rows = online.search(query, purpose, gpu)["models"]
+                if not isinstance(rows, list):
+                    raise ValueError("Invalid catalog response")
                 for i, row in enumerate(rows, 1):
                     out.print(
                         f"{i}. {row['repo']} / {row['filename']} · {row['size_bytes'] / 2**30:.2f} GiB · {row['fit']} · {row['license']}",
@@ -253,7 +319,8 @@ def studio():
                 if Confirm.ask("Tune this model with four trials?", default=False):
                     run = lab.run(item["path"], gpu, rounds=4)
                     out.print(run)
-                    if run["llama"]["winner"] and Confirm.ask("Start winner on loopback?", default=False):
+                    report = run.get("llama")
+                    if isinstance(report, dict) and report.get("winner") and Confirm.ask("Start winner on loopback?", default=False):
                         out.print(lab.launch(run["run"]))
             elif choice == "3":
                 out.print(gs.scan(IntPrompt.ask("GPU index", default=0)))
@@ -281,6 +348,8 @@ def studio():
                         **addons,
                     )
                 )
+            elif choice == "9":
+                out.print_json(data=lab.portable_config(Prompt.ask("Measurement ID")))
             elif choice == "8":
                 model = Prompt.ask("GGUF path under model directory")
                 out.print(lab.recommend(model, IntPrompt.ask("GPU index", default=0)))

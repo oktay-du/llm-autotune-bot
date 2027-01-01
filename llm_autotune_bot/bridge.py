@@ -37,7 +37,14 @@ class Bridge:
         self.prefix = prefix
         self.stack = [routes[0]]
         self.actions = {}
-        self.v1 = Control("llm-autotune-bot", __version__, prefix, routes, self.call, scope="desktop" if os.getenv("APP_CONTROL_NAVIGATION")=="desktop" else "session")
+        self.v1 = Control(
+            "llm-autotune-bot",
+            __version__,
+            prefix,
+            routes,
+            self.call,
+            scope="desktop" if os.getenv("APP_CONTROL_NAVIGATION") == "desktop" else "session",
+        )
         self.add(
             "ui.state",
             "Read this control session's route and available destinations.",
@@ -92,9 +99,10 @@ class Bridge:
             raise ValueError("Unknown command")
         spec, fn, effect = self.actions[key]
         check(spec["inputSchema"], params)
-        if self.v1.scope=="desktop" and key in ("ui.navigate","ui.back","ui.state"):
+        if self.v1.scope == "desktop" and key in ("ui.navigate", "ui.back", "ui.state"):
             from .desktop_session import desktop
-            return desktop(self.prefix,key,params)
+
+            return desktop(self.prefix, key, params)
         if effect not in ("read", "navigation", "online"):
             confirmation = "confirmed" if key == "app.update.install" else "confirm"
             if not params.get(confirmation):

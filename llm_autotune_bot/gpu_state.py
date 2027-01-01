@@ -125,13 +125,18 @@ def windows_powershell():
 def last_resume():
     if os.name != "nt":
         return 0
-    script="""$ErrorActionPreference='Stop'
+    script = """$ErrorActionPreference='Stop'
 $ev=Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Power-Troubleshooter';Id=1} -MaxEvents 1 -ErrorAction SilentlyContinue
 if ($ev) {([DateTimeOffset]$ev.TimeCreated).ToUnixTimeSeconds()} else {0}"""
     try:
-        return int(subprocess.check_output([str(windows_powershell()),"-NoProfile","-NonInteractive","-Command",script],timeout=8,
-                                            creationflags=subprocess.CREATE_NO_WINDOW))
-    except (OSError,ValueError,subprocess.SubprocessError):
+        return int(
+            subprocess.check_output(
+                [str(windows_powershell()), "-NoProfile", "-NonInteractive", "-Command", script],
+                timeout=8,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
         return float("inf")
 
 
@@ -160,7 +165,7 @@ def evidence(gpu, report=None, usb=None, project=None):
         path = Path(report)
         stamp = path.stat().st_mtime
         state = verdict(read_text(path), gpu)
-        fresh = stamp >= max(data["boot"],last_resume()) and 0 <= now - stamp <= 300
+        fresh = stamp >= max(data["boot"], last_resume()) and 0 <= now - stamp <= 300
         data.update(
             source="ssdiag-report",
             report_sha256=digest(path),

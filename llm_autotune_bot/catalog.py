@@ -12,8 +12,22 @@ from pathlib import Path
 # catalog. Scores are prior quality points; measured local speed/quality and
 # user settings always override the prior.
 MODEL_CATALOG = [
-    {"pattern": "qwen4", "family": "Qwen4", "generation": 4.0, "quality": 92, "jobs": ["coding", "reasoning", "agent", "long-context"], "censored": True},
-    {"pattern": "qwen3.5", "family": "Qwen3.5", "generation": 3.5, "quality": 86, "jobs": ["coding", "reasoning", "vision"], "censored": True},
+    {
+        "pattern": "qwen4",
+        "family": "Qwen4",
+        "generation": 4.0,
+        "quality": 92,
+        "jobs": ["coding", "reasoning", "agent", "long-context"],
+        "censored": True,
+    },
+    {
+        "pattern": "qwen3.5",
+        "family": "Qwen3.5",
+        "generation": 3.5,
+        "quality": 86,
+        "jobs": ["coding", "reasoning", "vision"],
+        "censored": True,
+    },
     {"pattern": "qwen3", "family": "Qwen3", "generation": 3.0, "quality": 82, "jobs": ["coding", "reasoning"], "censored": True},
     {"pattern": "qwen2.5-coder", "family": "Qwen2.5 Coder", "generation": 2.5, "quality": 78, "jobs": ["coding"], "censored": True},
     {"pattern": "deepseek", "family": "DeepSeek", "generation": 3.0, "quality": 88, "jobs": ["coding", "reasoning"], "censored": True},
@@ -24,7 +38,14 @@ MODEL_CATALOG = [
     {"pattern": "granite", "family": "Granite", "generation": 3.0, "quality": 76, "jobs": ["small-tasks", "coding"], "censored": True},
     {"pattern": "lfm", "family": "LFM", "generation": 2.5, "quality": 74, "jobs": ["small-tasks", "vision"], "censored": True},
     {"pattern": "ornith", "family": "Ornith", "generation": 3.0, "quality": 84, "jobs": ["vision", "agent"], "censored": True},
-    {"pattern": "ui-tars", "family": "UI-TARS", "generation": 3.0, "quality": 85, "jobs": ["agent", "vision", "computer-use"], "censored": True},
+    {
+        "pattern": "ui-tars",
+        "family": "UI-TARS",
+        "generation": 3.0,
+        "quality": 85,
+        "jobs": ["agent", "vision", "computer-use"],
+        "censored": True,
+    },
     {"pattern": "botpsy", "family": "BotPsy", "generation": 3.0, "quality": 72, "jobs": ["router", "small-tasks"], "censored": True},
     {"pattern": "embedding", "family": "Embedding", "generation": 3.0, "quality": 80, "jobs": ["embedding"], "censored": True},
     {"pattern": "rerank", "family": "Reranker", "generation": 3.0, "quality": 80, "jobs": ["rerank"], "censored": True},
@@ -117,7 +138,13 @@ def rank_models(models, job="coding", censorship="any", settings=None):
         generation_year, release_year = model_years(name, model if isinstance(model, dict) else {})
         # Generation year dominates release year: a later fine-tune of an old
         # generation does not become a newer generation.
-        score = quality + (generation_year - 2020) * 4 + min(max(release_year - generation_year, 0), 3) * 0.5 + job_bonus + min(decode, 150) * 0.08
+        score = (
+            quality
+            + (generation_year - 2020) * 4
+            + min(max(release_year - generation_year, 0), 3) * 0.5
+            + job_bonus
+            + min(decode, 150) * 0.08
+        )
         rows.append(
             {
                 "name": name,
@@ -321,7 +348,28 @@ _CATALOG_FAMILIES = [
     ("e5", "E5", 2024, 78, ["embedding"]),
     ("mxbai", "mxbai", 2024, 78, ["embedding"]),
 ]
-_CATALOG_SIZES = ["0.5b", "0.8b", "1b", "1.5b", "2b", "3b", "4b", "7b", "8b", "9b", "12b", "14b", "24b", "27b", "30b", "32b", "35b", "70b", "72b", "95b"]
+_CATALOG_SIZES = [
+    "0.5b",
+    "0.8b",
+    "1b",
+    "1.5b",
+    "2b",
+    "3b",
+    "4b",
+    "7b",
+    "8b",
+    "9b",
+    "12b",
+    "14b",
+    "24b",
+    "27b",
+    "30b",
+    "32b",
+    "35b",
+    "70b",
+    "72b",
+    "95b",
+]
 _CATALOG_VARIANTS = [
     ("instruct", True, []),
     ("coder", True, ["coding"]),

@@ -1,0 +1,19 @@
+{
+  "Id": "llm",
+  "Name": "LLM Autotune Bot",
+  "Version": "1.1.12",
+  "Folder": "llm-autotune-bot",
+  "Entry": "LLM Autotune Bot.exe",
+  "Licenses": [
+    "LICENSE"
+  ],
+  "Preserve": [
+    "tuning-profiles.ini",
+    "all-profiles.ini",
+    "runs",
+    "settings.json"
+  ],
+  "AllowMove": false,
+  "Components": null,
+  "BuildRevision": 4
+}

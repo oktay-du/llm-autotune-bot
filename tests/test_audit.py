@@ -76,9 +76,7 @@ class AuditTests(TestCase):
             [point(512, 100), point(2048, 40)],
             [{"task": "text", "correct": True}],
         )
-        small_only = result(
-            "small-only", [point(512, 100)], [{"task": "text", "correct": True}]
-        )
+        small_only = result("small-only", [point(512, 100)], [{"task": "text", "correct": True}])
         vision = result(
             "vision",
             [point(512, 50), point(2048, 50)],
@@ -126,9 +124,11 @@ class AuditTests(TestCase):
                 "predicted_ms": 1,
             }
         }
-        with patch.object(runtime, "encode", side_effect=[[1], [2], list(range(510))]), patch.object(
-            runtime, "api_stream", return_value=(data, 0.1)
-        ), self.assertRaises(RuntimeError):
+        with (
+            patch.object(runtime, "encode", side_effect=[[1], [2], list(range(510))]),
+            patch.object(runtime, "api_stream", return_value=(data, 0.1)),
+            self.assertRaises(RuntimeError),
+        ):
             runtime.text_probe(1, 512, 128, 1, Mock())
 
     def test_candidate_generation_avoids_contradictions(self):
@@ -139,10 +139,7 @@ class AuditTests(TestCase):
             "ubatch-size": "512",
             "no-mmap": "true",
         }
-        supported = {
-            key: {"help": ""}
-            for key in ("batch-size", "ubatch-size", "load-mode", "no-mmap", "model-url")
-        }
+        supported = {key: {"help": ""} for key in ("batch-size", "ubatch-size", "load-mode", "no-mmap", "model-url")}
         rows = core.candidate_profiles(base, supported, {"context": 8192}, limit=None)
         for row in rows:
             profile = row["profile"]
@@ -214,12 +211,14 @@ class AuditTests(TestCase):
     def test_quick_test_uses_session_inventory(self):
         args = Mock(model_dir=None, needle=0, max_candidates=3, output=".", plan_only=True)
         inventory = [dict(role="text", path="/models/small.gguf", size_bytes=1, context=8192)]
-        with patch.object(cli, "discover", side_effect=AssertionError("must reuse inventory")), patch.object(
-            cli, "options", return_value=({"ctx-size": True}, "")
-        ), patch.object(cli, "seed_profile", return_value={"model": "/models/small.gguf"}), patch.object(
-            cli, "candidate_profiles", return_value=[{"label": "baseline", "profile": {}}]
-        ), patch.object(cli, "create_plan", return_value={}), patch.object(cli, "settings", return_value={}), patch.object(
-            cli, "atomic_json"
+        with (
+            patch.object(cli, "discover", side_effect=AssertionError("must reuse inventory")),
+            patch.object(cli, "options", return_value=({"ctx-size": True}, "")),
+            patch.object(cli, "seed_profile", return_value={"model": "/models/small.gguf"}),
+            patch.object(cli, "candidate_profiles", return_value=[{"label": "baseline", "profile": {}}]),
+            patch.object(cli, "create_plan", return_value={}),
+            patch.object(cli, "settings", return_value={}),
+            patch.object(cli, "atomic_json"),
         ):
             self.assertIsNone(cli.quick_test(args, "server", {"state": "unknown"}, {}, inventory=inventory, roots=[Path("/models")]))
 

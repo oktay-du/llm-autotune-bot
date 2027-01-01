@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import statistics
 from collections import defaultdict
@@ -131,11 +130,7 @@ def explain(k):
 
 
 def brief(k, v):
-    return (
-        Path(v).name
-        if k in ("model", "lora", "mmproj", "spec-draft-model", "model-draft", "chat-template-file")
-        else v
-    )
+    return Path(v).name if k in ("model", "lora", "mmproj", "spec-draft-model", "model-draft", "chat-template-file") else v
 
 
 def config_summary(profile):
@@ -155,11 +150,7 @@ def config_summary(profile):
         ("Entwurf", "spec-draft-n-max"),
         ("Vision/Audio", "mmproj"),
     ]
-    return [
-        g[0] + " " + ("/".join(brief(k, p.get(k, "–")) for k in g[1:]))
-        for g in groups
-        if any(k in p for k in g[1:])
-    ]
+    return [g[0] + " " + ("/".join(brief(k, p.get(k, "–")) for k in g[1:])) for g in groups if any(k in p for k in g[1:])]
 
 
 def config_table(profiles):
@@ -178,9 +169,7 @@ def config_table(profiles):
     for k in config_values({k: v for p in profiles for k, v in p.items()}):
         vals = [str(p.get(k, "–")) for p in profiles]
         style = "bold bright_green" if len(set(vals)) > 1 else "white"
-        table.add_row(
-            Text(k, style=style), *[Text(brief(k, v), style=style) for v in vals], Text(explain(k))
-        )
+        table.add_row(Text(k, style=style), *[Text(brief(k, v), style=style) for v in vals], Text(explain(k)))
     table.caption = "Green marks differences. KV caches past tokens. A dash means unset. Requests may override profile settings."
     return table
 
@@ -202,9 +191,7 @@ def run_table(results):
         table.add_row(
             Text(r["label"]),
             Text(" · ".join(k + "=" + brief(k, v) for k, v in vals.items() if k != "model")),
-            str(m.get("context_slot") or "–")
-            + " / "
-            + (str(m["moe_cache_MiB"]) + " MiB" if m.get("moe_cache_MiB") is not None else "–"),
+            str(m.get("context_slot") or "–") + " / " + (str(m["moe_cache_MiB"]) + " MiB" if m.get("moe_cache_MiB") is not None else "–"),
             f"{speed:.2f}" if speed is not None else "–",
             Text(r["status"] + (" · " + r["note"] if r.get("note") else "")),
         )
@@ -213,12 +200,7 @@ def run_table(results):
         errors.add_column(k)
     for r in results:
         for t in r.get("answer_errors", []):
-            errors.add_row(
-                *[
-                    Text(str(v))
-                    for v in (r["label"], t["task"], t["expected"], t["answer"], t["reason"])
-                ]
-            )
+            errors.add_row(*[Text(str(v)) for v in (r["label"], t["task"], t["expected"], t["answer"], t["reason"])])
     return Group(table, errors) if errors.row_count else table
 
 
@@ -263,13 +245,7 @@ def problems(r, vision=None):
                 if (
                     same
                     and task.startswith("long")
-                    and (
-                        t.get("tokens", 0) < 16384
-                        or abs(
-                            t["tokens"] - (r.get("needle", {}).get("target_tokens", 17000) - 160)
-                        )
-                        > 96
-                    )
+                    and (t.get("tokens", 0) < 16384 or abs(t["tokens"] - (r.get("needle", {}).get("target_tokens", 17000) - 160)) > 96)
                 ):
                     kind = "Context length missed"
                 elif same:
@@ -282,9 +258,7 @@ def problems(r, vision=None):
         elif task == "reasoning":
             kind = "Arithmetic error" if answer.strip().isdigit() else "Number or output format"
         elif task == "vision":
-            kind = "OCR missing or inconsistent: " + ", ".join(
-                k for k in vision or [] if k.casefold() not in answer.casefold()
-            )
+            kind = "OCR missing or inconsistent: " + ", ".join(k for k in vision or [] if k.casefold() not in answer.casefold())
         elif task == "needle" and expected in answer:
             kind = "Context length missed"
         rows.append(
@@ -354,13 +328,7 @@ def metrics_for(metrics):
             "vision": count([x for x in tests if x["task"] == "vision"]),
             "reasoning": count([x for x in tests if x["task"] == "reasoning"]),
             "text": count([x for x in tests if x["task"] == "text"]),
-            "ocr": count(
-                [
-                    x
-                    for x in tests
-                    if x["task"] == "vision" and metrics.get("vision_probe_kind") == "ocr"
-                ]
-            ),
+            "ocr": count([x for x in tests if x["task"] == "vision" and metrics.get("vision_probe_kind") == "ocr"]),
             "special": count(special),
             "role": metrics.get("role", "text"),
             "needle": {
@@ -386,9 +354,7 @@ def metrics_for(metrics):
     if metrics.get("file"):
         try:
             tests = [
-                x
-                for x in json.loads(Path(metrics["file"]).read_text("utf8")).get("measurements", [])
-                if isinstance(x.get("correct"), bool)
+                x for x in json.loads(Path(metrics["file"]).read_text("utf8")).get("measurements", []) if isinstance(x.get("correct"), bool)
             ]
         except (ValueError, OSError):
             pass
@@ -501,24 +467,15 @@ def assessment(row):
             "probe_errors": [n["error"] for n in needles if n.get("error")],
         }
         code_evidence = [e for e in evidence if e["metrics"].get("long_coding", {}).get("total")]
-        current = (
-            preferred_evidence({"evidence": code_evidence})["runtime"] if code_evidence else None
-        )
+        current = preferred_evidence({"evidence": code_evidence})["runtime"] if code_evidence else None
         long_code = [e["metrics"]["long_coding"] for e in code_evidence if e["runtime"] == current]
         if long_code:
             apply("long-coding", long_code)
             categories["long-coding"]["verified_tokens"] = max(
-                (
-                    x.get("tokens", 0)
-                    for x in long_code
-                    if x.get("total", 0) and x["correct"] == x["total"]
-                ),
+                (x.get("tokens", 0) for x in long_code if x.get("total", 0) and x["correct"] == x["total"]),
                 default=0,
             )
-        if (
-            categories["long-coding"]["status"] == "pass"
-            and categories["long-text"]["status"] != "pass"
-        ):
+        if categories["long-coding"]["status"] == "pass" and categories["long-text"]["status"] != "pass":
             categories["long-coding"]["status"] = "partial"
         categories["long-coding"]["reason"] = (
             "Requires both verified long-context retention and independent long-context coding tasks; short coding and allocation alone are insufficient."
@@ -535,9 +492,7 @@ def assessment(row):
     reserves = [v for v in reserves if v is not None]
     ram = [r["min_ram_GiB"] for r in resources if r.get("min_ram_GiB") is not None]
     pages = [r["page_growth_GiB"] for r in resources if r.get("page_growth_GiB") is not None]
-    safe = bool(
-        reserves and ram and pages and min(reserves) >= 256 and min(ram) >= 4 and max(pages) <= 0.5
-    )
+    safe = bool(reserves and ram and pages and min(reserves) >= 256 and min(ram) >= 4 and max(pages) <= 0.5)
     categories["low-memory"] = {
         "status": "pass" if safe else "partial" if reserves else "untested",
         "min_vram_free_MiB": min(reserves, default=None),
@@ -604,7 +559,8 @@ def collect(catalog, directories):
                     if r["status"] == "success":
                         add(
                             plan["model_id"],
-                            hardware["state"] + (" / tensor-" + r["tensor_state"] if r.get("tensor_state") in ("locked","unlocked") else ""),
+                            hardware["state"]
+                            + (" / tensor-" + r["tensor_state"] if r.get("tensor_state") in ("locked", "unlocked") else ""),
                             r["profile"],
                             "live screening",
                             r,
@@ -637,11 +593,7 @@ def preferred_evidence(row):
 def rank_key(row, purpose=None):
     ratings = row["use_cases"]
     row["evidence"]
-    passed = sum(
-        ratings[c]["status"] == "pass"
-        for c in CATEGORIES
-        if c not in ("low-memory", "fast-response")
-    )
+    passed = sum(ratings[c]["status"] == "pass" for c in CATEGORIES if c not in ("low-memory", "fast-response"))
     partial = sum(x["status"] == "partial" for x in ratings.values())
     selected = ratings.get(purpose, {})
     grade = {"pass": 3, "partial": 2, "untested": 1, "fail": 0}.get(selected.get("status"), 0)
@@ -689,9 +641,7 @@ def top_three(rows, purpose=None):
         candidates = [
             r
             for r in rows
-            if r not in result
-            and r["use_cases"][use]["status"] == "pass"
-            and r["use_cases"]["low-memory"]["status"] == "pass"
+            if r not in result and r["use_cases"][use]["status"] == "pass" and r["use_cases"]["low-memory"]["status"] == "pass"
         ]
         if candidates:
             result.append(max(candidates, key=lambda r: rank_key(r, use)))
@@ -730,9 +680,7 @@ def model_table(rows, state):
         if side != state:
             continue
         passed = {c for r in group for c in CATEGORIES if r["use_cases"][c]["status"] == "pass"}
-        partial = {
-            c for r in group for c in CATEGORIES if r["use_cases"][c]["status"] == "partial"
-        } - passed
+        partial = {c for r in group for c in CATEGORIES if r["use_cases"][c]["status"] == "partial"} - passed
         table.add_row(
             Text(str(model)),
             str(len(group)),
@@ -768,9 +716,7 @@ def top_table(rows, model, state, purpose=None):
         "Long coding",
     ):
         table.add_column(label, overflow="fold")
-    for i, r in enumerate(
-        top_three([x for x in rows if x["model"] == model and x["state"] == state], purpose), 1
-    ):
+    for i, r in enumerate(top_three([x for x in rows if x["model"] == model and x["state"] == state], purpose), 1):
         e = preferred_evidence(r)
         m = e["metrics"]
         speed = m.get("decode_tok_s")
@@ -788,12 +734,7 @@ def top_table(rows, model, state, purpose=None):
             Text(categories_text(r, ("partial", "fail"))),
             Text(r["use_cases"]["long-coding"]["status"] + (" · " + m["note"] if m.get("note") else "")),
         )
-    profiles = [
-        r["profile"]
-        for r in top_three(
-            [x for x in rows if x["model"] == model and x["state"] == state], purpose
-        )
-    ]
+    profiles = [r["profile"] for r in top_three([x for x in rows if x["model"] == model and x["state"] == state], purpose)]
     return Group(table, config_table(profiles)) if profiles else table
 
 
@@ -807,12 +748,9 @@ def export_report(path, rows):
         "# Long-text requires >=16384 checked tokens. Long-coding requires a dedicated long coding probe.",
         "# Choose matching GPU state and case-specific validated settings. Relative performance depends on benchmark protocol.",
     ]
-    lines = header + [
-        "# Profile defaults. Requests may override settings. KV q4/q8/f16: about 4/8/16 bits per value."
-    ]
+    lines = header + ["# Profile defaults. Requests may override settings. KV q4/q8/f16: about 4/8/16 bits per value."]
     lines.extend(
-        "# " + k + " = " + re.sub(r"[\r\n]+", " ", explain(k))
-        for k in config_values({k: v for r in rows for k, v in r["profile"].items()})
+        "# " + k + " = " + re.sub(r"[\r\n]+", " ", explain(k)) for k in config_values({k: v for r in rows for k, v in r["profile"].items()})
     )
     groups = model_groups(rows)
     for (model, state), group in groups.items():
@@ -826,19 +764,14 @@ def export_report(path, rows):
             lines.extend(
                 [
                     "",
-                    "# Model: "
-                    + re.sub(r"[\r\n]+", " ", str(model))
-                    + f" | State: {state} | Top 3 rank: {ranks.get(row['id'], '—')}",
+                    "# Model: " + re.sub(r"[\r\n]+", " ", str(model)) + f" | State: {state} | Top 3 rank: {ranks.get(row['id'], '—')}",
                     f"# Suitable (passed probes): {categories_text(row)}",
                     f"# Partial or failed: {categories_text(row, ('partial', 'fail'))}",
                     f"# profile-json={json.dumps(metadata, ensure_ascii=False, separators=(',', ':'), allow_nan=False)}",
                     f"[{section}]",
                 ]
             )
-            lines.append(
-                "# Profile: "
-                + re.sub(r"[\r\n]+", " ", " | ".join(config_summary(row["profile"])))
-            )
+            lines.append("# Profile: " + re.sub(r"[\r\n]+", " ", " | ".join(config_summary(row["profile"]))))
             for e in row["evidence"]:
                 m = e["metrics"]
                 resource = m["resources"]
@@ -865,9 +798,7 @@ def export_report(path, rows):
                 if "\n" in str(value) or "\r" in str(value):
                     raise ValueError("Profile values must not contain line breaks: " + str(key))
                 lines.append(f"{key} = {value}")
-    temporary = path.with_suffix(".ini.tmp")
-    temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    if path.exists():
-        os.replace(path, path.with_suffix(".ini.bak"))
-    os.replace(temporary, path)
+    from .core import atomic_ini
+
+    atomic_ini(path, "\n".join(lines) + "\n", backup=True)
     return path

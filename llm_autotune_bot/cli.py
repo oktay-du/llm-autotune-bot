@@ -138,12 +138,8 @@ def display_hardware(snapshot):
     table = Table(box=None, show_header=False, pad_edge=False)
     table.add_column(style="bright_green", width=19)
     table.add_column()
-    table.add_row(
-        "System RAM", f"{snapshot['ram_free_GiB']:.1f} / {snapshot['ram_GiB']:.1f} GiB available"
-    )
-    table.add_row(
-        "CPU", f"{snapshot['cpu_physical']} physical · {snapshot['cpu_logical']} logical cores"
-    )
+    table.add_row("System RAM", f"{snapshot['ram_free_GiB']:.1f} / {snapshot['ram_GiB']:.1f} GiB available")
+    table.add_row("CPU", f"{snapshot['cpu_physical']} physical · {snapshot['cpu_logical']} logical cores")
     for d in snapshot["devices"]:
         table.add_row(d["id"], f"{d['name']}  · {d['total_MiB']} MiB  · {d['free_MiB']} free")
     table.add_row("llama-server", snapshot.get("executable", "unknown"))
@@ -205,9 +201,7 @@ def choose_table(items, title, fields):
         for i, row in enumerate(items[start : start + page_size], start + 1):
             table.add_row(str(i), *[Text(str(get(row))) for _, get in fields])
         CONSOLE.print(table)
-        choice = (
-            Prompt.ask("Number selects · N next · P previous · Q back", default="q").strip().lower()
-        )
+        choice = Prompt.ask("Number selects · N next · P previous · Q back", default="q").strip().lower()
         if choice == "q":
             return None
         if choice == "n":
@@ -222,11 +216,7 @@ def choose_table(items, title, fields):
 
 
 def select_models(inventory, devices=False):
-    eligible = (
-        inventory
-        if devices
-        else [r for r in inventory if r["role"] in ("text", "embedding", "rerank", "asr")]
-    )
+    eligible = inventory if devices else [r for r in inventory if r["role"] in ("text", "embedding", "rerank", "asr")]
     if not eligible:
         return []
     enabled = set(range(len(eligible)))
@@ -238,9 +228,7 @@ def select_models(inventory, devices=False):
             border_style="green",
             header_style="bold bright_green",
         )
-        for column in (
-            ("On", "GPU", "Backend", "GiB") if devices else ("On", "Model", "Folder", "Role", "GiB")
-        ):
+        for column in ("On", "GPU", "Backend", "GiB") if devices else ("On", "Model", "Folder", "Role", "GiB"):
             screen.add_column(column, overflow="fold")
         size = max(5, min(14, CONSOLE.height - 10))
         first = max(0, min(cursor - size // 2, len(eligible) - size))
@@ -263,9 +251,7 @@ def select_models(inventory, devices=False):
     if os.name == "nt" and CONSOLE.is_terminal and sys.stdin.isatty():
         import msvcrt
 
-        with Live(
-            get_renderable=table, console=CONSOLE, auto_refresh=False, transient=True
-        ) as live:
+        with Live(get_renderable=table, console=CONSOLE, auto_refresh=False, transient=True) as live:
             live.refresh()
             while True:
                 key = msvcrt.getwch()
@@ -292,20 +278,12 @@ def select_models(inventory, devices=False):
     else:
         for i, row in enumerate(eligible, 1):
             CONSOLE.print(f"[green]{i:3}[/]  [x] {row['filename']} ({row['role']})")
-        raw = (
-            Prompt.ask(
-                "Enter = all; or enter numbers separated by commas; Q cancels", default="all"
-            )
-            .strip()
-            .lower()
-        )
+        raw = Prompt.ask("Enter = all; or enter numbers separated by commas; Q cancels", default="all").strip().lower()
         if raw == "q":
             return []
         if raw != "all":
             values = [v.strip() for v in raw.split(",") if v.strip()]
-            invalid = [
-                v for v in values if not v.isdigit() or not 1 <= int(v) <= len(eligible)
-            ]
+            invalid = [v for v in values if not v.isdigit() or not 1 <= int(v) <= len(eligible)]
             if invalid or not values:
                 raise ValueError("Invalid selection: " + ", ".join(invalid or [raw]))
             enabled = {int(v) - 1 for v in values}
@@ -324,11 +302,7 @@ def quick_test(args, exe, snapshot, catalog, inventory=None, roots=None):
         where = "; ".join(str(p) for p in searched) or "no model folder"
         raise ValueError(f"No local text GGUF model found in: {where}")
     model = min(models, key=lambda r: r["size_bytes"])
-    ids = [
-        r
-        for r in catalog.get("models", [])
-        if Path(r["profile"]["model"]) == Path(model["path"]) and "mmproj" not in r["profile"]
-    ]
+    ids = [r for r in catalog.get("models", []) if Path(r["profile"]["model"]) == Path(model["path"]) and "mmproj" not in r["profile"]]
     if ids:
         name = ids[0]["model"]
         base = import_profile(catalog, name, "text", snapshot["state"])
@@ -367,11 +341,7 @@ def gpu_targets(snapshot):
         if device["id"].startswith("CUDA"):
             index = int(device["id"][4:])
             gpu = next(
-                (
-                    x
-                    for x in snapshot["nvidia"]
-                    if x["index"] == index and x["name"] == device["name"]
-                ),
+                (x for x in snapshot["nvidia"] if x["index"] == index and x["name"] == device["name"]),
                 None,
             )
             if not gpu:
@@ -388,11 +358,7 @@ def choose_devices(args, snapshot):
             raise ValueError("Duplicate GPU selection")
         if "all" in args.gpu and len(args.gpu) > 1:
             raise ValueError("Use --gpu all on its own")
-        selected = (
-            targets
-            if "all" in args.gpu
-            else [x for x in targets if x["id"] in args.gpu or x.get("uuid") in args.gpu]
-        )
+        selected = targets if "all" in args.gpu else [x for x in targets if x["id"] in args.gpu or x.get("uuid") in args.gpu]
         if len(selected) != (len(targets) if "all" in args.gpu else len(args.gpu)):
             raise ValueError("Selected GPU is unavailable")
     else:
@@ -416,33 +382,23 @@ def select_gpu(snapshot, index=0, expected_uuid=None):
             "Live CUDA trials require NVIDIA telemetry. Other llama.cpp devices are listed but need a backend-specific telemetry adapter."
         )
     gpu = next(
-        (
-            x
-            for x in snapshot["nvidia"]
-            if (x["uuid"] == expected_uuid if expected_uuid else x["index"] == index)
-        ),
+        (x for x in snapshot["nvidia"] if (x["uuid"] == expected_uuid if expected_uuid else x["index"] == index)),
         None,
     )
     if not gpu:
         raise ValueError("NVIDIA GPU index unavailable")
-    if not any(
-        d["name"] == gpu["name"] and d["id"].startswith("CUDA") for d in snapshot["devices"]
-    ):
+    if not any(d["name"] == gpu["name"] and d["id"].startswith("CUDA") for d in snapshot["devices"]):
         raise RuntimeError("No matching CUDA runtime device")
     return gpu
 
 
 def import_profile(catalog, model_id, purpose, state):
     recs = [
-        r
-        for r in catalog.get("recommendations", [])
-        if r["model"] == model_id and r["purpose"] == purpose and r["device_state"] == state
+        r for r in catalog.get("recommendations", []) if r["model"] == model_id and r["purpose"] == purpose and r["device_state"] == state
     ]
     if recs:
         return dict(recs[0]["profile"])
-    matches = [
-        r for r in catalog.get("models", []) if r["id"] == model_id or r["model"] == model_id
-    ]
+    matches = [r for r in catalog.get("models", []) if r["id"] == model_id or r["model"] == model_id]
     if matches:
         return dict(matches[0]["profile"])
     raise ValueError(f"No measured profile for {model_id}")
@@ -457,10 +413,7 @@ def asset_stat(path):
     match = re.search(r"-00001-of-(\d{5})\.gguf$", path.name, re.I)
     if match:
         total = int(match.group(1))
-        paths = [
-            path.parent / (path.name[: match.start()] + f"-{index:05d}-of-{match.group(1)}.gguf")
-            for index in range(1, total + 1)
-        ]
+        paths = [path.parent / (path.name[: match.start()] + f"-{index:05d}-of-{match.group(1)}.gguf") for index in range(1, total + 1)]
         missing = [str(p) for p in paths if not p.is_file()]
         if missing:
             raise FileNotFoundError("Missing GGUF shard: " + missing[0])
@@ -501,9 +454,7 @@ def create_plan(exe, snapshot, model, model_id, candidates, settings):
     ):
         component_path = Path(exe).resolve().parent / component
         if component_path.is_file():
-            runtime_assets[component] = dict(
-                size=component_path.stat().st_size, mtime_ns=component_path.stat().st_mtime_ns
-            )
+            runtime_assets[component] = dict(size=component_path.stat().st_size, mtime_ns=component_path.stat().st_mtime_ns)
     return dict(
         schema=1,
         protocol=protocol,
@@ -572,18 +523,14 @@ def run_plan(exe, snapshot, plan, output, refine=0):
         device = target["id"]
     else:
         expected = next(
-            (
-                d["uuid"]
-                for d in plan["hardware"]["nvidia"]
-                if d["index"] == plan["settings"].get("gpu_index", 0)
-            ),
+            (d["uuid"] for d in plan["hardware"]["nvidia"] if d["index"] == plan["settings"].get("gpu_index", 0)),
             None,
         )
         gpu = select_gpu(snapshot, plan["settings"].get("gpu_index", 0), expected_uuid=expected)
         device = f"CUDA{gpu['index']}"
     from .gpu_state import scan
 
-    tensor = scan(gpu["index"])["tensor"] if gpu else {"state":"unknown"}
+    tensor = scan(gpu["index"])["tensor"] if gpu else {"state": "unknown"}
     snapshot = dict(snapshot, tensor=tensor)
     settings = plan["settings"]
     state = snapshot["state"]
@@ -703,16 +650,12 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                     break
             else:
                 if round_number == 0 and refine:
-                    choices = rank(
-                        results, model_id, state, reserve=settings.get("minimum_vram", 256)
-                    )
+                    choices = rank(results, model_id, state, reserve=settings.get("minimum_vram", 256))
                     best = next((x for x in choices if x["purpose"] == "text"), None)
                     if best:
                         next_round = [
                             c
-                            for c in candidate_profiles(
-                                best["profile"], supported, plan["model"], limit=None
-                            )
+                            for c in candidate_profiles(best["profile"], supported, plan["model"], limit=None)
                             if c["fingerprint"] not in completed
                         ][:refine]
                         if next_round:
@@ -766,9 +709,7 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                     note=csv_safe(r.get("note", "")),
                     answer_errors=json.dumps(r.get("answer_errors", []), ensure_ascii=False),
                     profile_json=json.dumps(config_values(r["profile"]), ensure_ascii=False),
-                    settings_help_json=json.dumps(
-                        {k: explain(k) for k in config_values(r["profile"])}, ensure_ascii=False
-                    ),
+                    settings_help_json=json.dumps({k: explain(k) for k in config_values(r["profile"])}, ensure_ascii=False),
                     status=r["status"],
                     error=csv_safe(r.get("error", "")),
                     prefill_tok_s=avg("prefill_tok_s"),
@@ -799,9 +740,7 @@ def run_plan(exe, snapshot, plan, output, refine=0):
                     },
                 )
             )
-    recommended = rank(
-        results, model_id, state, reserve=plan["settings"].get("minimum_vram", 256)
-    )
+    recommended = rank(results, model_id, state, reserve=plan["settings"].get("minimum_vram", 256))
     atomic_json(
         out / "summary.json",
         {
@@ -862,6 +801,7 @@ def prepared_candidates(base, supported, model, args, drafts):
     )
     if getattr(args, "screen", False):
         from .core import screening_profiles
+
         result = screening_profiles(result, supported, model, args.contexts)
     if args.select:
         required = set(args.select)
@@ -894,9 +834,7 @@ def tune_all(args, exe, snapshot, catalog, inventory):
     work = []
     seen = set()
     discovered_paths = {
-        str(Path(row["path"]).resolve()).casefold()
-        for row in inventory
-        if row["role"] in ("text", "embedding", "rerank", "asr")
+        str(Path(row["path"]).resolve()).casefold() for row in inventory if row["role"] in ("text", "embedding", "rerank", "asr")
     }
 
     def add(model_id, base, model):
@@ -918,10 +856,7 @@ def tune_all(args, exe, snapshot, catalog, inventory):
         ):
             continue
         base = dict(r["profile"])
-        if (
-            not Path(base["model"]).is_file()
-            or str(Path(base["model"]).resolve()).casefold() not in discovered_paths
-        ):
+        if not Path(base["model"]).is_file() or str(Path(base["model"]).resolve()).casefold() not in discovered_paths:
             continue
         model = model_row(base["model"])
         add(r["model"], base, model)
@@ -934,17 +869,13 @@ def tune_all(args, exe, snapshot, catalog, inventory):
     )
     for name, base, model in work:
         if model["role"] == "asr" and not args.audio:
-            CONSOLE.print(
-                f"[yellow]ASR {name}: WAV fixture required; skipped live trials (prior evidence retained).[/]"
-            )
+            CONSOLE.print(f"[yellow]ASR {name}: WAV fixture required; skipped live trials (prior evidence retained).[/]")
             continue
         local = copy.copy(args)
         base["device"] = "CUDA0"
         drafts = drafts_from_catalog(catalog, name) + [tuple(x.split("=", 1)) for x in args.draft]
         if "mmproj" in base and not args.vision_image:
-            CONSOLE.print(
-                f"[yellow]{name}: vision projector will load, but provide an image fixture to verify vision quality.[/]"
-            )
+            CONSOLE.print(f"[yellow]{name}: vision projector will load, but provide an image fixture to verify vision quality.[/]")
         try:
             candidates = prepared_candidates(base, supported, model, local, drafts)
             plan = create_plan(exe, snapshot, model, name, candidates, settings(local))
@@ -983,22 +914,14 @@ def recommendation_score(row, purpose):
         decode = workload_median(speed, "decode_tok_s")
         prefill = workload_median(speed, "prefill_tok_s")
         tests = metrics.get("quality", [])
-        relevant = [
-            x for x in tests if purpose not in ("coding", "vision") or x["task"].startswith(purpose)
-        ]
+        relevant = [x for x in tests if purpose not in ("coding", "vision") or x["task"].startswith(purpose)]
         accuracy = sum(x["correct"] for x in relevant) / len(relevant) if relevant else 0
-        context = (
-            metrics.get("needle", {}).get("prompt_tokens", 0)
-            if metrics.get("needle", {}).get("correct")
-            else 0
-        )
+        context = metrics.get("needle", {}).get("prompt_tokens", 0) if metrics.get("needle", {}).get("correct") else 0
         peak = metrics.get("telemetry", {}).get("peak_vram_MiB") or 0
     else:
         decode = metrics.get("text_decode") or 0
         prefill = metrics.get("text_prefill") or 0
-        relevant = metrics.get(
-            purpose if purpose in ("coding", "vision") else "verified_quality", {}
-        )
+        relevant = metrics.get(purpose if purpose in ("coding", "vision") else "verified_quality", {})
         accuracy = relevant.get("correct", 0) / max(1, relevant.get("total", 0))
         context = metrics.get("full_context_verified", 0)
         peak = metrics.get("peak_vram_MiB") or 0
@@ -1040,9 +963,7 @@ def interactive(args, exe, snapshot, catalog):
         menu = Table.grid(expand=True, padding=(0, 2))
         menu.add_column(ratio=1)
         menu.add_column(ratio=1)
-        menu.add_row(
-            "[bold bright_green]DISCOVER & ANALYZE[/]", "[bold bright_green]BENCHMARK & EXPORT[/]"
-        )
+        menu.add_row("[bold bright_green]DISCOVER & ANALYZE[/]", "[bold bright_green]BENCHMARK & EXPORT[/]")
         menu.add_row(
             "[bright_green]01[/bright_green]  Measured recommendations",
             "[bright_green]03[/bright_green]  Tune selected model",
@@ -1059,9 +980,7 @@ def interactive(args, exe, snapshot, catalog):
             "[bright_green]08[/bright_green]  Model capabilities & top 3",
             "[bright_green]06[/bright_green]  Export combined INI",
         )
-        menu.add_row(
-            "[bright_green]09[/bright_green]  Quick test: one small model", "[dim]00  Exit[/dim]"
-        )
+        menu.add_row("[bright_green]09[/bright_green]  Quick test: one small model", "[dim]00  Exit[/dim]")
         CONSOLE.print(
             Panel(
                 menu,
@@ -1070,15 +989,11 @@ def interactive(args, exe, snapshot, catalog):
                 border_style="green",
             )
         )
-        choice = Prompt.ask(
-            "Action", choices=["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], default="2" if not inventory else "3"
-        )
+        choice = Prompt.ask("Action", choices=["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], default="2" if not inventory else "3")
         if choice == "0":
             return
         if choice == "1":
-            state = Prompt.ask(
-                "Evidence state", choices=["baseline", "candidate"], default="baseline"
-            )
+            state = Prompt.ask("Evidence state", choices=["baseline", "candidate"], default="baseline")
             purpose = Prompt.ask(
                 "Purpose",
                 choices=[
@@ -1093,9 +1008,7 @@ def interactive(args, exe, snapshot, catalog):
                 default="text",
             )
             records = [
-                r
-                for r in merged_recommendations(catalog, [Path(args.output)])
-                if r["device_state"] == state and r["purpose"] == purpose
+                r for r in merged_recommendations(catalog, [Path(args.output)]) if r["device_state"] == state and r["purpose"] == purpose
             ]
             records.sort(
                 key=lambda r: recommendation_score(r, purpose),
@@ -1123,9 +1036,7 @@ def interactive(args, exe, snapshot, catalog):
             )
             roots = [Path(v.strip(' "')) for v in text.split(";") if v.strip()]
             with CONSOLE.status("Reading GGUF headers…") as status:
-                inventory = discover(
-                    roots, lambda n, name: status.update(f"Reading GGUF headers · {n} · {name}")
-                )
+                inventory = discover(roots, lambda n, name: status.update(f"Reading GGUF headers · {n} · {name}"))
             atomic_json(Path(args.output) / "inventory.json", inventory)
             role = Prompt.ask(
                 "Role filter",
@@ -1192,11 +1103,7 @@ def interactive(args, exe, snapshot, catalog):
                     if not inventory:
                         inventory = discover(roots or [p for p in default_roots() if p.is_dir()])
                     model = choose_table(
-                        [
-                            r
-                            for r in inventory
-                            if r["role"] in ("text", "embedding", "rerank", "asr")
-                        ],
+                        [r for r in inventory if r["role"] in ("text", "embedding", "rerank", "asr")],
                         "Choose discovered model",
                         [
                             ("File", lambda r: r["filename"]),
@@ -1210,16 +1117,12 @@ def interactive(args, exe, snapshot, catalog):
                 model_id = Path(model["path"]).stem
                 base = seed_profile(model, supported, "CUDA0")
                 if model["role"] == "text":
-                    projector = Prompt.ask(
-                        "Compatible mmproj path for vision (Enter = text only)", default=""
-                    ).strip(' "')
+                    projector = Prompt.ask("Compatible mmproj path for vision (Enter = text only)", default="").strip(' "')
                     if projector:
                         base["mmproj"] = projector
                         base["mmproj-device"] = "CUDA0"
                     for kind in ("mtp", "dflash2"):
-                        path = Prompt.ask(
-                            f"Compatible {kind} draft path (optional)", default=""
-                        ).strip(' "')
+                        path = Prompt.ask(f"Compatible {kind} draft path (optional)", default="").strip(' "')
                         if path:
                             drafts.append((kind, path))
             base["device"] = "CUDA0"
@@ -1228,9 +1131,7 @@ def interactive(args, exe, snapshot, catalog):
                 CONSOLE.print("Context must be positive.")
                 continue
             base["ctx-size"] = str(ctx)
-            extra_context = Prompt.ask(
-                "Additional contexts separated by comma (optional)", default=""
-            ).strip()
+            extra_context = Prompt.ask("Additional contexts separated by comma (optional)", default="").strip()
             try:
                 ctxs = [int(v.strip()) for v in extra_context.split(",") if v.strip()]
             except ValueError:
@@ -1239,9 +1140,7 @@ def interactive(args, exe, snapshot, catalog):
             if any(value < 1 for value in ctxs):
                 CONSOLE.print("Additional contexts must be positive.")
                 continue
-            custom = Prompt.ask(
-                "Advanced variation KEY=VALUE1;VALUE2 (optional)", default=""
-            ).strip()
+            custom = Prompt.ask("Advanced variation KEY=VALUE1;VALUE2 (optional)", default="").strip()
             variations = []
             if custom:
                 if "=" not in custom:
@@ -1261,6 +1160,7 @@ def interactive(args, exe, snapshot, catalog):
             args.screen = Confirm.ask("Prioritize cache, microbatch and draft tests?", default=True)
             if args.screen:
                 from .core import screening_profiles
+
                 candidates = screening_profiles(candidates, supported, model, ctxs)
             args.warmups = IntPrompt.ask("Warm-up runs per text size (0-5)", default=1)
             args.repeats = IntPrompt.ask("Measured runs per size", default=3)
@@ -1281,24 +1181,13 @@ def interactive(args, exe, snapshot, catalog):
                 CONSOLE.print("Needle tokens must not be negative.")
                 continue
             if "mmproj" in base:
-                args.vision_image = (
-                    Prompt.ask("Vision test image path (optional)", default="").strip(' "') or None
-                )
+                args.vision_image = Prompt.ask("Vision test image path (optional)", default="").strip(' "') or None
                 if args.vision_image:
-                    args.vision_prompt = Prompt.ask(
-                        "Vision prompt", default="Return the printed reference number."
-                    )
-                    args.vision_expected = [
-                        x.strip()
-                        for x in Prompt.ask("Expected substrings separated by comma").split(",")
-                    ]
+                    args.vision_prompt = Prompt.ask("Vision prompt", default="Return the printed reference number.")
+                    args.vision_expected = [x.strip() for x in Prompt.ask("Expected substrings separated by comma").split(",")]
             if model["role"] == "asr":
-                args.audio = Prompt.ask(
-                    "WAV fixture (blue/train/station/morning transcript)"
-                ).strip(' "')
-            confirmed = Confirm.ask(
-                f"Run {len(candidates)} exclusive sequential CUDA benchmarks?", default=True
-            )
+                args.audio = Prompt.ask("WAV fixture (blue/train/station/morning transcript)").strip(' "')
+            confirmed = Confirm.ask(f"Run {len(candidates)} exclusive sequential CUDA benchmarks?", default=True)
             if confirmed and choose_devices(args, snapshot):
                 plan = create_plan(exe, snapshot, model, model_id, candidates, settings(args))
                 run_plan(
@@ -1326,9 +1215,7 @@ def interactive(args, exe, snapshot, catalog):
                     return
         elif choice == "5":
             text = Prompt.ask("Filter option name (e.g. moe / spec / cache)", default="")
-            items = [
-                dict(name=k, **v) for k, v in supported.items() if text.casefold() in k.casefold()
-            ]
+            items = [dict(name=k, **v) for k, v in supported.items() if text.casefold() in k.casefold()]
             selected = choose_table(
                 items,
                 f"{len(supported)} detected runtime options",
@@ -1353,15 +1240,11 @@ def interactive(args, exe, snapshot, catalog):
             selected = select_models(inventory)
             if not selected or not choose_devices(args, snapshot):
                 continue
-            args.max_candidates = IntPrompt.ask(
-                "Candidate budget per model (0 = all generated variants)", default=3
-            )
+            args.max_candidates = IntPrompt.ask("Candidate budget per model (0 = all generated variants)", default=3)
             if args.max_candidates < 0:
                 CONSOLE.print("Candidate budget must not be negative.")
                 continue
-            if Confirm.ask(
-                f"Start sequential trials for {len(selected)} selected models?", default=False
-            ):
+            if Confirm.ask(f"Start sequential trials for {len(selected)} selected models?", default=False):
                 tune_all(args, exe, snapshot, catalog, selected)
                 if finish_menu():
                     return
@@ -1372,16 +1255,8 @@ def interactive(args, exe, snapshot, catalog):
             else:
                 CONSOLE.print("[yellow]No completed measurements to export.[/]")
         elif choice == "9":
-            if Confirm.ask(
-                "Run one small-model test (up to three quick configurations)?", default=True
-            ) and choose_devices(args, snapshot):
-                args.needle = (
-                    17000
-                    if Confirm.ask(
-                        "Also verify long text and long coding at 17k tokens?", default=False
-                    )
-                    else 0
-                )
+            if Confirm.ask("Run one small-model test (up to three quick configurations)?", default=True) and choose_devices(args, snapshot):
+                args.needle = 17000 if Confirm.ask("Also verify long text and long coding at 17k tokens?", default=False) else 0
                 if not inventory:
                     defaults = [str(p) for p in (roots or default_roots()) if Path(p).is_dir()]
                     text = Prompt.ask(
@@ -1402,11 +1277,7 @@ def interactive(args, exe, snapshot, catalog):
                 default=snapshot["state"],
             )
             CONSOLE.print(model_table(rows, state))
-            models = [
-                {"name": model, "profiles": group}
-                for (model, side), group in model_groups(rows).items()
-                if side == state
-            ]
+            models = [{"name": model, "profiles": group} for (model, side), group in model_groups(rows).items() if side == state]
             selected = choose_table(
                 models,
                 "Choose model",
@@ -1417,14 +1288,8 @@ def interactive(args, exe, snapshot, catalog):
                 ],
             )
             if selected:
-                purpose = Prompt.ask(
-                    "Ranking purpose", choices=["overall", *CATEGORIES], default="overall"
-                )
-                CONSOLE.print(
-                    top_table(
-                        rows, selected["name"], state, None if purpose == "overall" else purpose
-                    )
-                )
+                purpose = Prompt.ask("Ranking purpose", choices=["overall", *CATEGORIES], default="overall")
+                CONSOLE.print(top_table(rows, selected["name"], state, None if purpose == "overall" else purpose))
                 Prompt.ask("Enter to return", default="")
 
 
@@ -1434,18 +1299,14 @@ def fail(message):
 
 def main():
     global REPORT_PATH, REPORT_CATALOG, REPORT_DIRS
-    ap = argparse.ArgumentParser(
-        prog="llm-autotune-bot", description="LLM Autotune Bot | local llama.cpp benchmarks"
-    )
+    ap = argparse.ArgumentParser(prog="llm-autotune-bot", description="LLM Autotune Bot | local llama.cpp benchmarks")
     ap.add_argument("--exe", default=executable_default())
     ap.add_argument("--model-dir", action="append")
     ap.add_argument("--catalog")
     ap.add_argument("--output", default=str(Path.cwd() / "runs"))
     ap.add_argument("--state", choices=["baseline", "candidate", "unknown"])
     ap.add_argument("--gpu-index", type=int, default=0)
-    ap.add_argument(
-        "--gpu", action="append", help="Device alias, UUID, or all; repeat to select multiple GPUs"
-    )
+    ap.add_argument("--gpu", action="append", help="Device alias, UUID, or all; repeat to select multiple GPUs")
     ap.add_argument("--export-dir", default=str(Path.cwd()))
     ap.add_argument("--report-only", action="store_true")
     ap.add_argument("--quick-test", action="store_true")
@@ -1478,12 +1339,8 @@ def main():
     ap.add_argument("--audio")
     ap.add_argument("--plan-only", action="store_true")
     ap.add_argument("--replay")
-    ap.add_argument(
-        "--demo", action="store_true", help="Open an offline example with synthetic data"
-    )
-    ap.add_argument(
-        "--compare", nargs=2, metavar=("BASE", "NEW"), help="Compare two local results.json files"
-    )
+    ap.add_argument("--demo", action="store_true", help="Open an offline example with synthetic data")
+    ap.add_argument("--compare", nargs=2, metavar=("BASE", "NEW"), help="Compare two local results.json files")
     ap.add_argument("--warmups", type=int, default=0, help="Untimed text runs before each workload (0-5)")
     ap.add_argument("--vram-reserve", type=int, default=256, help="Free VRAM stop threshold in MiB (minimum 100)")
     ap.add_argument("--screen", action="store_true", help="Prioritize cache, microbatch and draft candidates")
@@ -1496,7 +1353,9 @@ def main():
     ap.add_argument("--kv-parity-plan", action="store_true", help="Write a KV parity plan against f16/f16")
     ap.add_argument("--kv-candidates", nargs="+", default=["q8_0/q8_0", "q8_0/q4_0", "q4_0/q4_0"])
     ap.add_argument("--security-datasets", action="store_true", help="List optional safety-eval datasets")
-    ap.add_argument("--download-dataset", choices=sorted(suite.DATASET_CATALOG), help="Download one official safety dataset after confirmation")
+    ap.add_argument(
+        "--download-dataset", choices=sorted(suite.DATASET_CATALOG), help="Download one official safety dataset after confirmation"
+    )
     ap.add_argument("--confirm-download", action="store_true", help="Confirm the selected dataset download")
     ap.add_argument("--safety-dataset", help="Validate a local safety-eval dataset without sending prompts")
     ap.add_argument("--history", action="store_true", help="List previous benchmark/eval results")
@@ -1509,8 +1368,15 @@ def main():
     ap.add_argument("--prefill-tps", type=float, default=2500.0, help="Estimated or measured prefill tok/s for ETA")
     ap.add_argument("--load-seconds", type=float, default=8.0, help="Estimated model load seconds for ETA")
     ap.add_argument("--measured-minimal-seconds", type=float, help="Measured Minimal wall time used to calibrate Standard/Full ETA")
-    ap.add_argument("--test-selection", choices=["standard", "full"], default="standard", help="Which tests run: standard has no downloads/duplicates, full has every test")
-    ap.add_argument("--toggle", action="append", default=[], metavar="TEST=on|off", help="Checkbox toggle; any change switches selection to custom")
+    ap.add_argument(
+        "--test-selection",
+        choices=["standard", "full"],
+        default="standard",
+        help="Which tests run: standard has no downloads/duplicates, full has every test",
+    )
+    ap.add_argument(
+        "--toggle", action="append", default=[], metavar="TEST=on|off", help="Checkbox toggle; any change switches selection to custom"
+    )
     ap.add_argument("--show-selection", action="store_true", help="Show test checkboxes with per-test ETA")
     ap.add_argument("--menu", action="store_true", help="Show start-menu model/tuning state")
     ap.add_argument("--workflow-plan", action="store_true", help="Show tuning-first then benchmark workflow")
@@ -1553,8 +1419,51 @@ def main():
             ("--quick-test", args.quick_test),
             ("--all", args.all),
             ("--replay", bool(args.replay)),
-            ("--model-id/--model-path/--base-profile", bool((args.model_id or args.model_path or args.base_profile) and not (args.run_tuning or args.run_benchmark or args.run_suite or args.run_kv_parity or args.tuning_plan))),
-            ("suite mode", bool(args.areas or args.model_finder or args.tuning_plan or args.benchmark_plan or args.quality_plan or args.kv_parity_plan or args.security_datasets or args.download_dataset or args.safety_dataset or args.history or args.tests or args.install_test or args.run_modes or args.show_selection or args.menu or args.workflow_plan or args.rank_models or args.settings or args.set_model_censorship or args.reset_censored_settings or args.scan_model or args.model_catalog or args.run_tuning or args.run_benchmark or args.run_quality or args.run_kv_parity or args.run_security or args.run_suite or args.interactive_menu or args.doctor or args.settings_menu or args.compare_reports or args.history_report)),
+            (
+                "--model-id/--model-path/--base-profile",
+                bool(
+                    (args.model_id or args.model_path or args.base_profile)
+                    and not (args.run_tuning or args.run_benchmark or args.run_suite or args.run_kv_parity or args.tuning_plan)
+                ),
+            ),
+            (
+                "suite mode",
+                bool(
+                    args.areas
+                    or args.model_finder
+                    or args.tuning_plan
+                    or args.benchmark_plan
+                    or args.quality_plan
+                    or args.kv_parity_plan
+                    or args.security_datasets
+                    or args.download_dataset
+                    or args.safety_dataset
+                    or args.history
+                    or args.tests
+                    or args.install_test
+                    or args.run_modes
+                    or args.show_selection
+                    or args.menu
+                    or args.workflow_plan
+                    or args.rank_models
+                    or args.settings
+                    or args.set_model_censorship
+                    or args.reset_censored_settings
+                    or args.scan_model
+                    or args.model_catalog
+                    or args.run_tuning
+                    or args.run_benchmark
+                    or args.run_quality
+                    or args.run_kv_parity
+                    or args.run_security
+                    or args.run_suite
+                    or args.interactive_menu
+                    or args.doctor
+                    or args.settings_menu
+                    or args.compare_reports
+                    or args.history_report
+                ),
+            ),
         )
         if enabled
     ]
@@ -1574,19 +1483,10 @@ def main():
         return compare_files(CONSOLE, *args.compare)
     if handle_suite_command(args, CONSOLE, model_row):
         return
-    if (
-        args.repeats < 1
-        or args.generated < 1
-        or args.max_candidates < 1
-        or any(n < 1 for n in args.prompt_sizes + args.contexts)
-    ):
+    if args.repeats < 1 or args.generated < 1 or args.max_candidates < 1 or any(n < 1 for n in args.prompt_sizes + args.contexts):
         raise ValueError("Counts must be positive")
     if args.inventory:
-        roots = (
-            [Path(v).expanduser() for v in args.model_dir]
-            if args.model_dir
-            else [p for p in default_roots() if p.is_dir()]
-        )
+        roots = [Path(v).expanduser() for v in args.model_dir] if args.model_dir else [p for p in default_roots() if p.is_dir()]
         out = Path(args.output)
         out.mkdir(exist_ok=True, parents=True)
         inventory = discover(roots)
@@ -1619,16 +1519,37 @@ def main():
 
             tensor = guidance(args.gpu_index)
             path = Path(args.output) / "model-finder.json"
-            atomic_json(path, {"schema": 1, "kind": "model-finder", "purpose": args.purposes[0], "hardware": snapshot, "tensor": tensor, "recommendations": rows})
+            atomic_json(
+                path,
+                {
+                    "schema": 1,
+                    "kind": "model-finder",
+                    "purpose": args.purposes[0],
+                    "hardware": snapshot,
+                    "tensor": tensor,
+                    "recommendations": rows,
+                },
+            )
             if args.json:
                 CONSOLE.print_json(data={"path": str(path), "tensor": tensor, "recommendations": rows})
             else:
-                CONSOLE.print("Tensor A/B ·", tensor["state"], tensor["project_references"][0], "· review device evidence with gpu.releases")
+                CONSOLE.print(
+                    "Tensor A/B ·", tensor["state"], tensor["project_references"][0], "· review device evidence with gpu.releases"
+                )
                 table = Table(title=f"Model Finder · {args.purposes[0]}", border_style="bright_green", header_style="bold bright_green")
                 for column in ("Fit", "Model", "Folder", "Mode", "Ctx", "Decode", "Confidence", "Score"):
                     table.add_column(column)
                 for row in rows:
-                    table.add_row(row["fit"], Text(str(row["model"])), Text(str(Path(str(row.get("path", ""))).parent.name)), (row["placement"] or {}).get("mode", "—"), str(row["context_served"] or "—"), ("~" + str(row["estimate"]["decode_tok_s"])) if row["estimate"]["decode_tok_s"] else "unknown", row["estimate"]["confidence"], str(row["score"]))
+                    table.add_row(
+                        row["fit"],
+                        Text(str(row["model"])),
+                        Text(str(Path(str(row.get("path", ""))).parent.name)),
+                        (row["placement"] or {}).get("mode", "—"),
+                        str(row["context_served"] or "—"),
+                        ("~" + str(row["estimate"]["decode_tok_s"])) if row["estimate"]["decode_tok_s"] else "unknown",
+                        row["estimate"]["confidence"],
+                        str(row["score"]),
+                    )
                 CONSOLE.print(table)
                 CONSOLE.print(f"Saved: {path}")
             return
@@ -1661,11 +1582,7 @@ def main():
             interactive(args, exe, snapshot, catalog)
         return
     if args.all:
-        roots = (
-            [Path(x) for x in args.model_dir]
-            if args.model_dir
-            else [p for p in default_roots() if p.is_dir()]
-        )
+        roots = [Path(x) for x in args.model_dir] if args.model_dir else [p for p in default_roots() if p.is_dir()]
         with CONSOLE.status("Reading GGUF headers…"):
             inventory = discover(roots)
         atomic_json(out / "inventory.json", inventory)
@@ -1723,9 +1640,7 @@ def main():
             model["role"] = "rerank"
         elif "asr" in model_id:
             model["role"] = "asr"
-        drafts = drafts_from_catalog(catalog, model_id) + [
-            tuple(x.split("=", 1)) for x in args.draft
-        ]
+        drafts = drafts_from_catalog(catalog, model_id) + [tuple(x.split("=", 1)) for x in args.draft]
         candidates = prepared_candidates(base, supported, model, args, drafts)
         plan = create_plan(exe, snapshot, model, model_id, candidates, settings(args))
         plan_path = out / f"{model_id}-{args.state}-{now()}-plan.json"

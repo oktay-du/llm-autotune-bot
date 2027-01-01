@@ -1,4 +1,4 @@
-# LLM 1.1.8 · Feature inventory
+# LLM 1.1.12 · Feature inventory
 
 Generated from source declarations. Availability, permissions and hardware are checked at runtime.
 Native dialogs are curated where listed. Options and aliases can refer to the same feature.
@@ -29,6 +29,7 @@ Append the CLI column to `python -m llm_autotune_bot`. Check the schema before s
 | `call benchmark.cancel` | `llm_benchmark__cancel` | False | Request cooperative cancellation by job ID. |
 | `call benchmark.compare` | `llm_benchmark__compare` | False | Save a matched locked/unlocked comparison. |
 | `call benchmark.evaluate` | `llm_benchmark__evaluate` | False | Run a model evaluation using a dedicated local server. |
+| `call benchmark.export` | `llm_benchmark__export` | True | Export portable benchmark settings with asset fingerprints. Excludes local paths, prompts, device identifiers and credentials. |
 | `call benchmark.list` | `llm_benchmark__list` | True | List saved measurement IDs. |
 | `call benchmark.progress` | `llm_benchmark__progress` | True | Read the active evaluation and completed steps. |
 | `call benchmark.read` | `llm_benchmark__read` | True | Read a completed measurement. |
@@ -180,4 +181,4 @@ Append the CLI column to `python -m llm_autotune_bot`. Check the schema before s
 - `settings.update`
 - `support`
 
-<!-- features-sha256 af99c898227a9efc9511fa753cf611e8a2130f9e6b5cccd4833469cbf975cf0a -->
+<!-- features-sha256 cfc309f6443e1b3e50d9e48126573132f9d3b60cf640dde1ea7091ac4236d7e1 -->

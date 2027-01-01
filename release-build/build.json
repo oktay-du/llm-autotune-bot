@@ -1,0 +1,10 @@
+{
+  "engine": "SharedSetup 4.5.1",
+  "engineSHA256": "456b80bf8c5e718077549bcbf745e2370cd5aaa1cf5dcdd43ff3631505b83fd4",
+  "app": "llm",
+  "version": "1.1.12",
+  "revision": 4,
+  "base": "v1.1.12",
+  "sourceChanges": [],
+  "notes": "Windows installer revision. The application version remains the same. Earlier build guides describe the base distribution. Use release-build/profile.json with the matching engine and baseline. No signing credentials included."
+}

@@ -63,3 +63,24 @@ class CudaProfiles(unittest.TestCase):
             self.assertFalse(profile["installed"])
             (path.parent.parent / "profile.lock").touch()
             self.assertTrue(control.build().v1.capabilities()["runtimeProfiles"][0]["installed"])
+
+    def test_managed_inventory_and_mismatch(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, APP_CONTROL_ENV_HOME=d):
+            exe = torch_env.profile_exe()
+            lock = exe.parent.parent / "profile.lock"
+            lock.parent.mkdir(parents=True)
+            lock.write_text(torch_env.LOCK, encoding="ascii")
+            packages = torch_env.expected_packages(exe)
+            self.assertEqual(packages["torch"], "2.17.0.dev20261228+cu135")
+            self.assertEqual(packages["torchvision"], "0.30.0.dev20261228+cu135")
+            self.assertEqual(packages["torchaudio"], "2.11.0.dev20261228+cu135")
+            lock.write_text("modified")
+            with self.assertRaises(ValueError):
+                torch_env.expected_packages(exe)
+
+    def test_shared_mismatch_aborts_before_worker(self):
+        exe = Path(sys.executable)
+        row = {"interpreter": str(exe), "packages": {"nonexistent-fixture": "1"}}
+        with patch.object(torch_env, "inventory_entries", return_value=[row]), patch.object(torch_env.runtime, "preflight"):
+            with self.assertRaisesRegex(RuntimeError, "inventory mismatch"):
+                torch_env.run(exe, {"uuid": "test", "index": 0})

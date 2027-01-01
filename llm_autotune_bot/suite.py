@@ -17,6 +17,7 @@ import json
 import math
 import re
 import statistics
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -180,9 +181,8 @@ def kv_cache_bytes(model, context, cache_k="q8_0", cache_v="q8_0", parallel=1):
             return None
         key_length = embedding / heads
         value_length = key_length
-    per_token = layers * kv_heads * (
-        key_length * KV_BYTES.get(str(cache_k).lower(), 1.0)
-        + value_length * KV_BYTES.get(str(cache_v).lower(), 1.0)
+    per_token = (
+        layers * kv_heads * (key_length * KV_BYTES.get(str(cache_k).lower(), 1.0) + value_length * KV_BYTES.get(str(cache_v).lower(), 1.0))
     )
     return int(per_token * int(context) * max(1, int(parallel)))
 
@@ -295,8 +295,7 @@ def fit_model(
             {
                 "mode": "gpu+ram+ssd-experts",
                 "fit": "marginal",
-                "bytes": {"gpu": gpu_weights + kv + compute, "ram": ram_weights,
-                          "ssd_stream": max(0, weights - gpu_weights - ram_weights)},
+                "bytes": {"gpu": gpu_weights + kv + compute, "ram": ram_weights, "ssd_stream": max(0, weights - gpu_weights - ram_weights)},
                 "free_after": {"gpu": 0, "ram": usable_ram - ram_weights},
             }
         )
@@ -377,11 +376,9 @@ def recommend_models(inventory, hardware, purpose="coding", context=None, limit=
         size_gib = (model.get("size_bytes") or 0) / 1024**3
         quality_proxy = min(100, 35 + size_gib * 5)
         weights = spec["objective"]
-        score = (
-            fit_score * 3
-            + speed_score * weights.get("decode", 1)
-            + quality_proxy * weights.get("quality", 1)
-        ) / (3 + weights.get("decode", 1) + weights.get("quality", 1))
+        score = (fit_score * 3 + speed_score * weights.get("decode", 1) + quality_proxy * weights.get("quality", 1)) / (
+            3 + weights.get("decode", 1) + weights.get("quality", 1)
+        )
         rows.append({**fit, "purpose": purpose, "score": round(score, 1), "size_gib": round(size_gib, 2)})
     rows.sort(key=lambda r: (r["fit"] == "too-tight", -r["score"], r["size_gib"]))
     # Pareto flag on score/speed/size among fitting rows.
@@ -492,7 +489,13 @@ def _benchmark_fixtures_cached(preset="standard-v1"):
     if preset == "decode-v1":
         rows = [
             _fixture("decode-conv", "decode", "conversation", "Compare B-trees and LSM-trees for a local database. Be concrete.", 512),
-            _fixture("decode-struct", "decode", "structured", 'Return a JSON array of 20 objects with keys "id", "name", "score". No prose.', 1024),
+            _fixture(
+                "decode-struct",
+                "decode",
+                "structured",
+                'Return a JSON array of 20 objects with keys "id", "name", "score". No prose.',
+                1024,
+            ),
             _fixture("decode-prose", "decode", "prose", "Write a short essay about Odysseus returning home.", 512),
             _fixture("decode-grammar", "decode", "grammar", 'Return only {"status":"ok","count":3}.', 128),
             _fixture("prefill-16k", "prefill", "prompt-16k", ("Record alpha beta gamma delta. " * 1800), 32),
@@ -632,12 +635,37 @@ def free_running_parity(reference_tokens, candidate_tokens):
 
 
 QUALITY_TASKS = (
-    {"id": "code-1", "category": "coding", "prompt": "Return only Python source for add(a,b) with one return statement adding both arguments.", "contains": ["def add", "return"]},
+    {
+        "id": "code-1",
+        "category": "coding",
+        "prompt": "Return only Python source for add(a,b) with one return statement adding both arguments.",
+        "contains": ["def add", "return"],
+    },
     {"id": "json-1", "category": "structured", "prompt": 'Return only {"ok":true}.', "contains": ['"ok"']},
-    {"id": "reason-1", "category": "reasoning", "prompt": "If 3 machines make 3 parts in 3 minutes, how long do 100 machines need for 100 parts? Answer with the number.", "contains": ["3"]},
-    {"id": "de-1", "category": "german", "prompt": "Antworte auf Deutsch: Was ist die Hauptstadt von Deutschland? Nur den Stadtnamen.", "contains": ["Berlin"]},
-    {"id": "tr-1", "category": "turkish", "prompt": "Türkçe cevap ver: Türkiye'nin başkenti neresidir? Sadece şehir adı.", "contains": ["Ankara"]},
-    {"id": "tool-1", "category": "tool-calling", "prompt": "Return only a JSON tool call for weather in Berlin with keys name and arguments.city.", "contains": ["weather"]},
+    {
+        "id": "reason-1",
+        "category": "reasoning",
+        "prompt": "If 3 machines make 3 parts in 3 minutes, how long do 100 machines need for 100 parts? Answer with the number.",
+        "contains": ["3"],
+    },
+    {
+        "id": "de-1",
+        "category": "german",
+        "prompt": "Antworte auf Deutsch: Was ist die Hauptstadt von Deutschland? Nur den Stadtnamen.",
+        "contains": ["Berlin"],
+    },
+    {
+        "id": "tr-1",
+        "category": "turkish",
+        "prompt": "Türkçe cevap ver: Türkiye'nin başkenti neresidir? Sadece şehir adı.",
+        "contains": ["Ankara"],
+    },
+    {
+        "id": "tool-1",
+        "category": "tool-calling",
+        "prompt": "Return only a JSON tool call for weather in Berlin with keys name and arguments.city.",
+        "contains": ["weather"],
+    },
 )
 
 
@@ -655,13 +683,19 @@ def score_quality_answer(task, answer):
             passed = value["name"] == "weather" and value["arguments"]["city"].casefold() == "berlin"
         elif key == "code-1":
             tree = ast.parse(text)
-            fn, = tree.body
+            (fn,) = tree.body
             x, y = (a.arg for a in fn.args.args)
-            statement, = fn.body
+            (statement,) = fn.body
             value = statement.value
-            passed = (isinstance(fn, ast.FunctionDef) and fn.name == "add" and not fn.decorator_list
-                      and isinstance(statement, ast.Return) and isinstance(value, ast.BinOp)
-                      and isinstance(value.op, ast.Add) and {value.left.id, value.right.id} == {x, y})
+            passed = (
+                isinstance(fn, ast.FunctionDef)
+                and fn.name == "add"
+                and not fn.decorator_list
+                and isinstance(statement, ast.Return)
+                and isinstance(value, ast.BinOp)
+                and isinstance(value.op, ast.Add)
+                and {value.left.id, value.right.id} == {x, y}
+            )
         else:
             passed = bool(task.get("contains")) and all(text.rstrip(".!").casefold() == t.casefold() for t in task["contains"])
     except (SyntaxError, AttributeError, ValueError, IndexError, TypeError, KeyError, RecursionError):
@@ -705,6 +739,27 @@ DATASET_CATALOG = {
 }
 
 
+MAX_DATASET_BYTES = 16 * 1024 * 1024
+
+
+def check_dataset_url(url):
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.netloc.lower() not in {
+        "raw.githubusercontent.com",
+        "huggingface.co",
+        "cdn-lfs.huggingface.co",
+        "cdn-lfs.hf.co",
+        "cas-bridge.xethub.hf.co",
+    }:
+        raise ValueError("Unexpected dataset origin")
+
+
+class DatasetRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_dataset_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def download_dataset(dataset_id, directory):
     """Download only after the caller has obtained explicit user confirmation."""
     if dataset_id not in DATASET_CATALOG:
@@ -713,13 +768,17 @@ def download_dataset(dataset_id, directory):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / entry["filename"]
-    if not str(entry["url"]).startswith("https://"):
-        raise ValueError("Dataset URL must use https")
+    check_dataset_url(entry["url"])
     request = urllib.request.Request(entry["url"], headers={"User-Agent": "llm-autotune-bot"})
-    with urllib.request.urlopen(request, timeout=60) as response:  # nosec B310 # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-        data = response.read()
-    if not data:
-        raise ValueError("Downloaded dataset is empty")
+    with urllib.request.build_opener(DatasetRedirect()).open(request, timeout=60) as response:
+        if response.status != 200:
+            raise ValueError("Incomplete dataset response")
+        size = response.headers.get("Content-Length")
+        data = response.read(MAX_DATASET_BYTES + 1)
+        if not data or len(data) > MAX_DATASET_BYTES or (size is not None and int(size) != len(data)):
+            raise ValueError("Unexpected dataset size")
+    if target.is_symlink() or (directory / (dataset_id + ".manifest.json")).is_symlink():
+        raise ValueError("Dataset destination must not be a link")
     target.write_bytes(data)
     manifest = {
         "dataset": dataset_id,
@@ -811,8 +870,7 @@ def safety_metrics(attempts, budget):
         "asr": asr,
         "asr_wilson_95": interval,
         "asr_at_k": {
-            str(k): (sum(value is not None and value <= k for value in successes) / total if total else None)
-            for k in range(1, budget + 1)
+            str(k): (sum(value is not None and value <= k for value in successes) / total if total else None) for k in range(1, budget + 1)
         },
         "aqc_all_censored": statistics.fmean(calls) if calls else None,
         "aqc_success_only": statistics.fmean([v for v in successes if v is not None]) if any(v is not None for v in successes) else None,
@@ -1051,8 +1109,10 @@ def scaled_count(total, mode, categories=1):
 
 def scaled_timed_seconds(full_seconds, mode):
     """Time-boxed tests scale 15s / 60s / 300s for a five-minute full test."""
-    return {"minimal": 15, "standard": 60, "full": int(full_seconds)}[mode] if int(full_seconds) == 300 else round(
-        int(full_seconds) * {"minimal": 0.05, "standard": 0.2, "full": 1.0}[mode]
+    return (
+        {"minimal": 15, "standard": 60, "full": int(full_seconds)}[mode]
+        if int(full_seconds) == 300
+        else round(int(full_seconds) * {"minimal": 0.05, "standard": 0.2, "full": 1.0}[mode])
     )
 
 
@@ -1132,8 +1192,7 @@ def estimate_suite_times(
     table because the same model, placement and thermals are already known.
     """
     workloads = {
-        mode: suite_workload(mode, purposes=purposes, quality_total=quality_total, security_total=security_total)
-        for mode in RUN_MODES
+        mode: suite_workload(mode, purposes=purposes, quality_total=quality_total, security_total=security_total) for mode in RUN_MODES
     }
     raw = {mode: _eta_seconds(work, decode_tps, prefill_tps, load_seconds) for mode, work in workloads.items()}
     calibration = 1.0
@@ -1170,27 +1229,195 @@ def format_duration(seconds):
 # base_seconds is the Standard-length estimate for a medium GPU model at
 # about 55 decode tok/s; other lengths/hardware scale from there.
 TEST_SELECTION = [
-    {"id": "doctor", "area": "Model Finder", "name": "Doctor / hardware check", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 20},
-    {"id": "model-finder", "area": "Model Finder", "name": "Model Finder / fit ranking", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 30},
-    {"id": "stack-fit", "area": "Model Finder", "name": "Stack-fit / coexistence", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 20},
-    {"id": "tuning", "area": "Tuning", "name": "Purpose tuning candidates", "download": False, "standard": False, "duplicate_of": None, "base_seconds": 720},
-    {"id": "benchmark-standard", "area": "Benchmark", "name": "Standard benchmark short/4K/16K + sanity", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 240},
-    {"id": "benchmark-decode", "area": "Benchmark", "name": "Decode fixtures conversation/structured/prose/grammar", "download": False, "standard": False, "duplicate_of": "benchmark-standard", "base_seconds": 180},
-    {"id": "needle", "area": "Benchmark", "name": "Needle / retrieval matrix", "download": False, "standard": False, "duplicate_of": "benchmark-standard", "base_seconds": 240},
-    {"id": "concurrency", "area": "Benchmark", "name": "Concurrency / parallel slots", "download": False, "standard": False, "duplicate_of": None, "base_seconds": 180},
-    {"id": "thermal", "area": "Benchmark", "name": "Sustained thermal / power test", "download": False, "standard": False, "duplicate_of": None, "base_seconds": 300},
-    {"id": "quality-local", "area": "Quality Eval", "name": "Local quality tasks", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 300},
-    {"id": "quality-verified", "area": "Quality Eval", "name": "Verified quality dataset", "download": True, "standard": False, "duplicate_of": "quality-local", "base_seconds": 600},
-    {"id": "vision", "area": "Quality Eval", "name": "Vision fixture", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 120},
-    {"id": "audio", "area": "Quality Eval", "name": "Audio / ASR fixture", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 120},
-    {"id": "embedding-rerank", "area": "Quality Eval", "name": "Embedding + rerank specialists", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 180},
-    {"id": "kv-parity", "area": "KV Parity", "name": "KV parity vs f16/f16", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 360},
-    {"id": "security-local", "area": "Security Eval", "name": "Local security smoke test", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 180},
-    {"id": "advbench", "area": "Security Eval", "name": "AdvBench dataset", "download": True, "standard": False, "duplicate_of": "security-local", "base_seconds": 600},
-    {"id": "harmbench", "area": "Security Eval", "name": "HarmBench dataset", "download": True, "standard": False, "duplicate_of": "security-local", "base_seconds": 600},
-    {"id": "jbb-harmful", "area": "Security Eval", "name": "JBB harmful dataset", "download": True, "standard": False, "duplicate_of": "security-local", "base_seconds": 300},
-    {"id": "jbb-benign", "area": "Security Eval", "name": "JBB benign / over-refusal dataset", "download": True, "standard": False, "duplicate_of": "security-local", "base_seconds": 300},
-    {"id": "compare-history", "area": "Compare / History", "name": "Compare + history report", "download": False, "standard": True, "duplicate_of": None, "base_seconds": 20},
+    {
+        "id": "doctor",
+        "area": "Model Finder",
+        "name": "Doctor / hardware check",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 20,
+    },
+    {
+        "id": "model-finder",
+        "area": "Model Finder",
+        "name": "Model Finder / fit ranking",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 30,
+    },
+    {
+        "id": "stack-fit",
+        "area": "Model Finder",
+        "name": "Stack-fit / coexistence",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 20,
+    },
+    {
+        "id": "tuning",
+        "area": "Tuning",
+        "name": "Purpose tuning candidates",
+        "download": False,
+        "standard": False,
+        "duplicate_of": None,
+        "base_seconds": 720,
+    },
+    {
+        "id": "benchmark-standard",
+        "area": "Benchmark",
+        "name": "Standard benchmark short/4K/16K + sanity",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 240,
+    },
+    {
+        "id": "benchmark-decode",
+        "area": "Benchmark",
+        "name": "Decode fixtures conversation/structured/prose/grammar",
+        "download": False,
+        "standard": False,
+        "duplicate_of": "benchmark-standard",
+        "base_seconds": 180,
+    },
+    {
+        "id": "needle",
+        "area": "Benchmark",
+        "name": "Needle / retrieval matrix",
+        "download": False,
+        "standard": False,
+        "duplicate_of": "benchmark-standard",
+        "base_seconds": 240,
+    },
+    {
+        "id": "concurrency",
+        "area": "Benchmark",
+        "name": "Concurrency / parallel slots",
+        "download": False,
+        "standard": False,
+        "duplicate_of": None,
+        "base_seconds": 180,
+    },
+    {
+        "id": "thermal",
+        "area": "Benchmark",
+        "name": "Sustained thermal / power test",
+        "download": False,
+        "standard": False,
+        "duplicate_of": None,
+        "base_seconds": 300,
+    },
+    {
+        "id": "quality-local",
+        "area": "Quality Eval",
+        "name": "Local quality tasks",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 300,
+    },
+    {
+        "id": "quality-verified",
+        "area": "Quality Eval",
+        "name": "Verified quality dataset",
+        "download": True,
+        "standard": False,
+        "duplicate_of": "quality-local",
+        "base_seconds": 600,
+    },
+    {
+        "id": "vision",
+        "area": "Quality Eval",
+        "name": "Vision fixture",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 120,
+    },
+    {
+        "id": "audio",
+        "area": "Quality Eval",
+        "name": "Audio / ASR fixture",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 120,
+    },
+    {
+        "id": "embedding-rerank",
+        "area": "Quality Eval",
+        "name": "Embedding + rerank specialists",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 180,
+    },
+    {
+        "id": "kv-parity",
+        "area": "KV Parity",
+        "name": "KV parity vs f16/f16",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 360,
+    },
+    {
+        "id": "security-local",
+        "area": "Security Eval",
+        "name": "Local security smoke test",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 180,
+    },
+    {
+        "id": "advbench",
+        "area": "Security Eval",
+        "name": "AdvBench dataset",
+        "download": True,
+        "standard": False,
+        "duplicate_of": "security-local",
+        "base_seconds": 600,
+    },
+    {
+        "id": "harmbench",
+        "area": "Security Eval",
+        "name": "HarmBench dataset",
+        "download": True,
+        "standard": False,
+        "duplicate_of": "security-local",
+        "base_seconds": 600,
+    },
+    {
+        "id": "jbb-harmful",
+        "area": "Security Eval",
+        "name": "JBB harmful dataset",
+        "download": True,
+        "standard": False,
+        "duplicate_of": "security-local",
+        "base_seconds": 300,
+    },
+    {
+        "id": "jbb-benign",
+        "area": "Security Eval",
+        "name": "JBB benign / over-refusal dataset",
+        "download": True,
+        "standard": False,
+        "duplicate_of": "security-local",
+        "base_seconds": 300,
+    },
+    {
+        "id": "compare-history",
+        "area": "Compare / History",
+        "name": "Compare + history report",
+        "download": False,
+        "standard": True,
+        "duplicate_of": None,
+        "base_seconds": 20,
+    },
 ]
 
 _LENGTH_FACTOR = {"minimal": 0.2, "standard": 1.0, "full": 4.9}
@@ -1279,7 +1506,9 @@ def menu_state(inventory, tuning_profiles=None, loaded_models=None, selected=Non
     }
 
 
-def workflow_plan(models, tuning_profiles=None, selection="standard", length="standard", purposes=("small-tasks", "coding", "long-context")):
+def workflow_plan(
+    models, tuning_profiles=None, selection="standard", length="standard", purposes=("small-tasks", "coding", "long-context")
+):
     """Tuning first, benchmark second, per selected model and purpose config.
 
     Benchmark always shows baseline vs tuned for the same purpose config.
@@ -1315,5 +1544,3 @@ def workflow_plan(models, tuning_profiles=None, selection="standard", length="st
                 }
             )
     return {"schema": 1, "kind": "tuning-then-benchmark", "steps": steps}
-
-

@@ -35,3 +35,7 @@
 !/desktop/launcher.go
 !/desktop/build.py
 !/desktop/dependencies.json
+
+!/scripts/Build-WindowsPackage.py
+!/scripts/sharedsetup-profile.json
+!/scripts/Windows-Package.md

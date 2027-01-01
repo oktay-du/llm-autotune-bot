@@ -13,16 +13,8 @@ def normalized(path):
 class LauncherTests(TestCase):
     def test_embedded_sources_match_package(self):
         launcher = normalized(ROOT / "Start.ps1")
-        embedded = {
-            name: body[:-1]
-            for name, body in re.findall(
-                r"^    '([^']+\.py)' = @'\n(.*?)^'@", launcher, re.M | re.S
-            )
-        }
-        package = {
-            path.name: normalized(path)
-            for path in (ROOT / "llm_autotune_bot").glob("*.py")
-        }
+        embedded = {name: body[:-1] for name, body in re.findall(r"^    '([^']+\.py)' = @'\n(.*?)^'@", launcher, re.M | re.S)}
+        package = {path.name: normalized(path) for path in (ROOT / "llm_autotune_bot").glob("*.py")}
         stamp = sha256("".join(embedded.values()).encode()).hexdigest()
         self.assertIn(f"$sourceStamp = '{stamp}'", launcher)
         self.assertEqual(embedded, package)

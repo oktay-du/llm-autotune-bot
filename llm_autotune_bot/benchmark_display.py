@@ -25,7 +25,7 @@ class BenchmarkDisplay:
         self.phase = "Allocating resources"
         self.last = []
         self.latest = {}
-        self.streams = []
+        self.streams = {}
         self.grid_size = None
         self.rng = random.Random(42)
         self.frame = 0
@@ -46,9 +46,7 @@ class BenchmarkDisplay:
             )
             self.live.start(refresh=True)
         else:
-            self.console.print(
-                f"[bright_green]{self.model} · {self.total} profiles · {self.state}[/]"
-            )
+            self.console.print(f"[bright_green]{self.model} · {self.total} profiles · {self.state}[/]")
         return self
 
     def __exit__(self, exc_type, exc, _tb):
@@ -83,7 +81,7 @@ class BenchmarkDisplay:
 
     def config_lines(self, width):
         p = self.config
-        if not p:
+        if not p or self.base is None:
             return []
         lines = []
         line = Text("PROFILE  ", "bold bright_green")
@@ -100,14 +98,12 @@ class BenchmarkDisplay:
         keys = changes + [k for k in p if k not in changes and k not in ("device", "model")]
         if changes:
             delta = Text("Δ vs profile 1  ", "bold bright_green")
-            delta.append(
-                " · ".join(k + "=" + brief(k, p.get(k, "–")) for k in changes), "bold white"
-            )
+            delta.append(" · ".join(k + "=" + brief(k, p.get(k, "–")) for k in changes), "bold white")
             lines.append(delta)
         if keys:
             k = keys[int((time.monotonic() - self.changed_at) // 4) % len(keys)]
             hint = Text(k + "=" + brief(k, p.get(k, "–")) + "  ", "bright_green")
-            hint.append(explain(k), "#b2d8be")
+            hint.append(str(explain(k)), "#b2d8be")
             lines.append(hint)
         for line in lines:
             line.truncate(width, overflow="ellipsis")
@@ -123,6 +119,7 @@ class BenchmarkDisplay:
         telemetry = result.get("telemetry", {})
         speed = result.get("speed", [])
         if speed:
+
             def workload_median(key):
                 groups = {}
                 for point in speed:
@@ -132,13 +129,14 @@ class BenchmarkDisplay:
                         point.get("cached", 0),
                     )
                     groups.setdefault(workload, []).append(point[key])
-                return statistics.median(
-                    statistics.median(values) for values in groups.values()
-                )
+                return statistics.median(statistics.median(values) for values in groups.values())
 
+            decode = workload_median("decode_tok_s")
             self.latest = {
                 **self.latest,
-                "decode": workload_median("decode_tok_s"),
+                "decode": decode,
+                "ttft": workload_median("ttft_s") if all(isinstance(s.get("ttft_s"), (int, float)) for s in speed) else None,
+                "latency": 1 / decode if decode > 0 else None,
                 "prefill": workload_median("prefill_tok_s"),
             }
         self.latest = {
@@ -163,11 +161,7 @@ class BenchmarkDisplay:
 
     def new_stream(self, height, start=False):
         length = self.rng.randint(8, 23)
-        head = (
-            self.rng.randint(-height, height + length)
-            if start
-            else -self.rng.randint(1, height // 2 + 2)
-        )
+        head = self.rng.randint(-height, height + length) if start else -self.rng.randint(1, height // 2 + 2)
         return {
             "head": head,
             "length": length,
@@ -180,11 +174,7 @@ class BenchmarkDisplay:
     def rain_grid(self, width, height):
         if self.grid_size != (width, height):
             self.grid_size = (width, height)
-            self.streams = {
-                x: self.new_stream(height, True)
-                for x in range(0, width - 1, 2)
-                if self.rng.random() < 0.87
-            }
+            self.streams = {x: self.new_stream(height, True) for x in range(0, width - 1, 2) if self.rng.random() < 0.87}
         self.frame += 1
         grid = {}
         for x, stream in self.streams.items():
@@ -196,9 +186,7 @@ class BenchmarkDisplay:
                 if head > height + stream["length"] + 3:
                     stream = self.new_stream(height)
                     self.streams[x] = stream
-            for y in range(
-                max(0, stream["head"] - stream["length"] + 1), min(height, stream["head"] + 1)
-            ):
+            for y in range(max(0, stream["head"] - stream["length"] + 1), min(height, stream["head"] + 1)):
                 age = stream["head"] - y
                 if self.frame % 3 == 0 and self.rng.random() < 0.07:
                     stream["glyphs"][y] = self.rng.choice(self.GLYPHS)
@@ -223,6 +211,8 @@ class BenchmarkDisplay:
     def status_lines(self, width):
         columns = [
             ("DECODE", self.value("decode", "tok/s")),
+            ("TOKEN", f"{self.latest['latency']:.5f} s/token" if self.latest.get("latency") else "—"),
+            ("TTFT", self.value("ttft", "s")),
             ("PREFILL", self.value("prefill", "tok/s")),
             ("LOAD", self.value("load", "s")),
             ("VRAM", self.value("vram_now", "MiB")),
@@ -260,11 +250,7 @@ class BenchmarkDisplay:
             if self.closing == 0 and y == height // 2:
                 body.append("━" * width, style="bold #bbffcf")
             elif y < height:
-                active = (
-                    self.closing is None
-                    or self.closing > 0
-                    and abs(y - height // 2) < self.closing / 2
-                )
+                active = self.closing is None or self.closing > 0 and abs(y - height // 2) < self.closing / 2
                 x = 0
                 while x < width:
                     entry = grid.get((y, x)) if active else None
@@ -283,16 +269,7 @@ class BenchmarkDisplay:
                 while x < width:
                     entry = grid.get((y, x)) if self.closing is None else None
                     original = line[x : x + 1] if x < len(line) else Text(" ")
-                    if (
-                        entry
-                        and cell_len(entry[0]) == 1
-                        and (
-                            original.plain == " "
-                            or entry[2] == 0
-                            and entry[3]
-                            and self.frame % 4 == 0
-                        )
-                    ):
+                    if entry and cell_len(entry[0]) == 1 and (original.plain == " " or entry[2] == 0 and entry[3] and self.frame % 4 == 0):
                         body.append(entry[0], style=entry[1])
                         x += 1
                     else:

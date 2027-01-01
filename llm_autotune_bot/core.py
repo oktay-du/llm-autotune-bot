@@ -11,6 +11,8 @@ import os
 import re
 import struct
 import subprocess
+import tempfile
+from functools import lru_cache
 from pathlib import Path
 
 PATH_KEYS = {"model", "mmproj", "lora", "spec-draft-model", "model-draft", "chat-template-file"}
@@ -29,6 +31,37 @@ ALIASES = {
     "spec-draft-type-k": "cache-type-k-draft",
     "spec-draft-type-v": "cache-type-v-draft",
 }
+
+
+def atomic_ini(path, text, backup=False):
+    """Publish each complete file without moving the live INI out of the way."""
+    import contextlib
+    import shutil
+
+    path = Path(path)
+    staged = []
+    try:
+
+        def temporary():
+            stream = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".ini-", delete=False)
+            staged.append(Path(stream.name))
+            return stream
+
+        with temporary() as stream:
+            stream.write(text.replace("\n", os.linesep).encode("utf8"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        if backup and path.exists():
+            if path.is_symlink():
+                raise ValueError("Refusing a linked profile destination")
+            with path.open("rb") as previous, temporary() as saved:
+                shutil.copyfileobj(previous, saved)
+            os.replace(staged[1], path.with_suffix(".ini.bak"))
+        os.replace(staged[0], path)
+    finally:
+        for item in staged:
+            with contextlib.suppress(FileNotFoundError):
+                item.unlink()
 
 
 def atomic_json(path, data):
@@ -62,9 +95,7 @@ def command(exe, args):
     )
     output = result.stdout + "\n" + result.stderr
     if result.returncode:
-        raise RuntimeError(
-            f"Runtime command failed ({result.returncode}): " + output.strip()[-500:]
-        )
+        raise RuntimeError(f"Runtime command failed ({result.returncode}): " + output.strip()[-500:])
     return output
 
 
@@ -77,11 +108,7 @@ def options(exe):
         if line.startswith("-----") and line.rstrip("- ").strip():
             group = line.strip("- ")
             current = []
-        flags = (
-            re.findall(r"(?<![\w-])--([a-z][a-z0-9-]*)", line.split("  ", 1)[0])
-            if line.startswith("--")
-            else []
-        )
+        flags = re.findall(r"(?<![\w-])--([a-z][a-z0-9-]*)", line.split("  ", 1)[0]) if line.startswith("--") else []
         if not flags and re.match(r"^\s*-(?:\w|-)\S*", line):
             flags = re.findall(r"(?<![\w-])--([a-z][a-z0-9-]*)", line.split("   ", 1)[0])
             if not flags:
@@ -151,9 +178,7 @@ def options(exe):
                 "chat-template",
             )
         ):
-            entry["category"] = (
-                "sampling, quality or chat semantics; fixed during performance comparison"
-            )
+            entry["category"] = "sampling, quality or chat semantics; fixed during performance comparison"
         else:
             entry["category"] = "runtime / ancillary; recorded, not blindly varied"
     return catalog, help_text
@@ -242,7 +267,28 @@ FIXED = {
 }
 
 
+_INDEX_FORMAT = 1
+
+
+def _stamp(path):
+    info = path.stat()
+    return (_INDEX_FORMAT, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+@lru_cache(maxsize=96)
+def _indexed_header(path, stamp):
+    data = _read_header(path)
+    if _stamp(path) != stamp:
+        raise ValueError("GGUF changed during scan")
+    return tuple(data.items())
+
+
 def gguf_header(path):
+    path = Path(path).resolve(strict=True)
+    return dict(_indexed_header(path, _stamp(path)))
+
+
+def _read_header(path):
     limit = path.stat().st_size
     with path.open("rb") as f:
 
@@ -282,6 +328,8 @@ def gguf_header(path):
                 if kind in FIXED:
                     skip(count * FIXED[kind][1])
                 elif kind == 8:
+                    if count > (limit - f.tell()) // 8:
+                        raise ValueError("truncated GGUF string array")
                     for _ in range(count):
                         string(False)
                 else:
@@ -298,6 +346,7 @@ def gguf_header(path):
         data = {}
         if count > 500000:
             raise ValueError("invalid GGUF metadata count")
+        retained = 0
         for _ in range(count):
             key = string()
             kind = n("I")
@@ -317,8 +366,13 @@ def gguf_header(path):
                     )
                 )
             )
+            if want and key in data:
+                raise ValueError("duplicate GGUF metadata key")
             v = value(kind, want)
             if want and v is not None:
+                retained += len(key) + (len(v) if isinstance(v, str) else 8)
+                if retained > 1024 * 1024:
+                    raise ValueError("GGUF metadata exceeds inventory budget")
                 data[key] = v
         return data
 
@@ -378,6 +432,37 @@ def classify(path, meta):
     return "text"
 
 
+_IGNORED = frozenset((".git", "node_modules", "__pycache__", "$Recycle.Bin", "System Volume Information", "Backups"))
+
+
+@lru_cache(maxsize=256)
+def _members(folder, stamp):
+    directories, files = [], []
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False):
+                if entry.name not in _IGNORED:
+                    directories.append(entry.name)
+            elif entry.name.lower().endswith(".gguf"):
+                files.append(entry.name)
+    return tuple(directories), tuple(files)
+
+
+def _folders(root):
+    # Validate every directory on refresh. Content changes invalidate the separate header index.
+    pending = [root.resolve()]
+    while pending:
+        folder = pending.pop()
+        try:
+            if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
+                continue
+            children, files = _members(folder, _stamp(folder))
+        except OSError:
+            continue
+        pending.extend(folder / child for child in reversed(children))
+        yield folder, files
+
+
 def discover(roots, progress=None):
     found = []
     visited = set()
@@ -385,51 +470,41 @@ def discover(roots, progress=None):
         root = Path(root).expanduser()
         if not root.is_dir():
             continue
-        for folder, dirs, files in os.walk(root, followlinks=False):
-            dirs[:] = [
-                d
-                for d in dirs
-                if d
-                not in (
-                    ".git",
-                    "node_modules",
-                    "__pycache__",
-                    "$Recycle.Bin",
-                    "System Volume Information",
-                    "Backups",
-                )
-            ]
+        for folder, files in _folders(root):
+            parts = {}
+            for candidate in files:
+                match = re.search(r"-(\d{5})-of-(\d{5})\.gguf$", candidate, re.I)
+                if match:
+                    parts.setdefault((candidate[: match.start()], match.group(2)), {})[int(match.group(1))] = candidate
             for name in files:
                 if not name.lower().endswith(".gguf"):
                     continue
                 path = Path(folder) / name
                 try:
-                    unique = (
-                        str(path.resolve()).casefold() if os.name == "nt" else str(path.resolve())
-                    )
+                    unique = str(path.resolve()).casefold() if os.name == "nt" else str(path.resolve())
                     if unique in visited:
                         continue
                     visited.add(unique)
                     if not path.is_file():
                         continue
                     split = re.search(r"-(\d{5})-of-(\d{5})\.gguf$", name, re.I)
-                    if split and int(split.group(1)) != 1:
+                    if split:
+                        group = parts[name[: split.start()], split.group(2)]
+                        if int(split.group(1)) != min(group):
+                            continue
+                    info = path.stat()
+                    identity = (info.st_dev, info.st_ino)
+                    if info.st_ino and identity in visited:
                         continue
+                    if info.st_ino:
+                        visited.add(identity)
                     meta = gguf_header(path)
                     role = classify(path, meta)
                     size = path.stat().st_size
                     if split:
                         total = int(split.group(2))
-                        pieces = []
-                        for index in range(1, total + 1):
-                            piece = path.parent / (
-                                name[: split.start()]
-                                + f"-{index:05d}-of-{split.group(2)}.gguf"
-                            )
-                            if piece.is_file():
-                                pieces.append(piece)
-                        size = sum(p.stat().st_size for p in pieces)
-                        if len(pieces) != total:
+                        size = sum((folder / part).stat().st_size for part in group.values())
+                        if not total or len(group) != total or min(group) != 1 or max(group) != total:
                             role = "incomplete"
                     arch = meta.get("general.architecture", "unknown")
                     if not isinstance(arch, str) or not arch:
@@ -583,11 +658,7 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
         "chat-template-file",
     }
     for key, values in variations:
-        if (
-            key in protected
-            or key.startswith(("hf-", "rpc-", "api-key", "ssl-", "webui-"))
-            or key not in supported
-        ):
+        if key in protected or key.startswith(("hf-", "rpc-", "api-key", "ssl-", "webui-")) or key not in supported:
             raise ValueError("Unsupported or protected variation --" + key)
         for value in values:
             replace(f"custom {key}={value}", **{key: value})
@@ -606,20 +677,12 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
             if not Path(path).is_file():
                 continue
             row = drop_spec(base)
-            row.update(
-                {
-                    k: v
-                    for k, v in known.items()
-                    if k in supported and (k.startswith("spec-") or k == "n-gpu-layers-draft")
-                }
-            )
+            row.update({k: v for k, v in known.items() if k in supported and (k.startswith("spec-") or k == "n-gpu-layers-draft")})
             row.update(
                 {
                     "spec-type": "draft-" + kind,
                     "spec-draft-model": str(path),
-                    "spec-draft-n-max": str(
-                        known.get("spec-draft-n-max", "2" if kind == "mtp" else "4")
-                    ),
+                    "spec-draft-n-max": str(known.get("spec-draft-n-max", "2" if kind == "mtp" else "4")),
                 }
             )
             if "spec-draft-device" in supported and base.get("device"):
@@ -739,10 +802,34 @@ def candidate_profiles(base, supported, model, drafts=(), contexts=(), limit=16,
             replace("draft microbatch " + str(ub), **{"spec-draft-n-ubatch": ub})
     if limit is None or len(variants) <= limit:
         return variants
+
     # Keep a small budget representative instead of spending it on one dimension.
     def group(row):
         label = row["label"].lower()
-        for name in ("custom", "draft", "kv", "moe", "microbatch", "batch", "context", "threads", "flash", "prompt", "fit", "load", "mapped", "no mmap", "cpu kv", "cache", "lazy", "separate", "unified", "lookup", "automatic", "no speculation"):
+        for name in (
+            "custom",
+            "draft",
+            "kv",
+            "moe",
+            "microbatch",
+            "batch",
+            "context",
+            "threads",
+            "flash",
+            "prompt",
+            "fit",
+            "load",
+            "mapped",
+            "no mmap",
+            "cpu kv",
+            "cache",
+            "lazy",
+            "separate",
+            "unified",
+            "lookup",
+            "automatic",
+            "no speculation",
+        ):
             if label.startswith(name):
                 return name
         return label.split()[0] if label else "other"
@@ -793,12 +880,11 @@ def export_profiles(path, entries):
         content = profile_text(label, row["profile"], description)
         sections.append(content)
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", label).strip("-")
-        (directory / (safe + ".ini")).write_text(content, "utf8")
+        atomic_ini(directory / (safe + ".ini"), content)
     target = directory / "all-profiles.ini"
-    if target.exists():
-        target.replace(directory / "all-profiles.ini.bak")
-    target.write_text("\n".join(sections), "utf8")
+    atomic_ini(target, "\n".join(sections), backup=True)
     atomic_json(directory / "profiles.json", entries)
+
 
 def screening_profiles(candidates, supported, model, contexts):
     """Offer small changes first, retaining the original as the reference."""
@@ -832,20 +918,24 @@ def screening_profiles(candidates, supported, model, contexts):
             vary("Draft probability " + p, **{"spec-draft-p-min": p})
         vary("Draft up to 8", **{"spec-draft-n-max": 8})
     for item in candidates[1:]:
-        if "draft" in item["label"].lower() and "model" in " ".join(item["profile"]) and item["profile"].get("spec-type") != base.get("spec-type"):
+        if (
+            "draft" in item["label"].lower()
+            and "model" in " ".join(item["profile"])
+            and item["profile"].get("spec-type") != base.get("spec-type")
+        ):
             add(item["label"], item["profile"])
     if model.get("experts") or any(key.startswith("moe-cache") for key in base):
         for item in candidates:
             if "automatic moe" in item["label"].lower():
                 add(item["label"], item["profile"])
-        if "moe-cache-mib" in supported and str(base.get("moe-cache-mib","")).isdigit():
+        if "moe-cache-mib" in supported and str(base.get("moe-cache-mib", "")).isdigit():
             for difference in (128, 192, 256, 512):
                 size = int(base["moe-cache-mib"]) - difference
                 if size >= 256:
                     row = dict(base)
-                    row.pop("moe-cache-fit",None)
+                    row.pop("moe-cache-fit", None)
                     row["moe-cache-mib"] = str(size)
-                    add(f"Expert cache {size} MiB",row)
+                    add(f"Expert cache {size} MiB", row)
     for item in candidates:
         add(item["label"], item["profile"])
     return rows

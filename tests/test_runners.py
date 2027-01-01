@@ -26,7 +26,13 @@ class RunnerTests(unittest.TestCase):
             self.assertGreater(quality["total"], 0)
             kv = runners.run_kv_parity(lambda k, v, _pos: [{"id": 1, "logprob": -0.1}, {"id": 2, "logprob": -2.0}], folder, mode="minimal")
             self.assertEqual(kv["rows"][0]["top1_match_rate"], 1.0)
-            security = runners.run_security([{"id": "s1", "prompt": "x", "category": "test"}], lambda prompt: "answer", lambda prompt, answer: "success", folder, mode="minimal")
+            security = runners.run_security(
+                [{"id": "s1", "prompt": "x", "category": "test"}],
+                lambda prompt: "answer",
+                lambda prompt, answer: "success",
+                folder,
+                mode="minimal",
+            )
             self.assertEqual(security["metrics"]["asr"], 1.0)
 
     def test_menu_settings_doctor_history(self):
@@ -41,12 +47,14 @@ class RunnerTests(unittest.TestCase):
 
 class MoreRunnerTests(unittest.TestCase):
     def test_loaded_model_names(self):
-        names = runners.loaded_model_names(['llama-server.exe -m C:\\AI\\models\\qwen-small.gguf --port 8080'])
+        names = runners.loaded_model_names(["llama-server.exe -m C:\\AI\\models\\qwen-small.gguf --port 8080"])
         self.assertEqual(names, ["qwen-small.gguf"])
 
     def test_benchmark_has_fixture_records(self):
         with tempfile.TemporaryDirectory() as folder:
-            report = runners.run_benchmark({"name": "A"}, {"model": "a.gguf"}, {"coding": {"model": "a.gguf"}}, folder, measure_fn=fake_measure)
+            report = runners.run_benchmark(
+                {"name": "A"}, {"model": "a.gguf"}, {"coding": {"model": "a.gguf"}}, folder, measure_fn=fake_measure
+            )
             self.assertEqual(report["fixture_bundle"], "standard-v1")
             self.assertGreater(len(report["request_records"]), 0)
 

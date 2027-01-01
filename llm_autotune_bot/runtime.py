@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import base64
 import contextlib
+import http.client
 import json
 import os
 import re
@@ -36,19 +37,47 @@ def _headers():
     return headers
 
 
+_helpers = threading.local()
+
+
+def _close_helper():
+    conn = getattr(_helpers, "conn", None)
+    if conn:
+        conn.close()
+        _helpers.conn = None
+        _helpers.identity = None
+
+
+def _helper(port, path, payload, timeout):
+    identity = (port, _API_KEY, timeout)
+    if getattr(_helpers, "identity", None) != identity:
+        _close_helper()
+        _helpers.conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+        _helpers.identity = identity
+    try:
+        conn = _helpers.conn
+        conn.request("GET" if payload is None else "POST", path, payload, dict(_headers(), Connection="keep-alive"))
+        with conn.getresponse() as response:
+            if response.status >= 300:
+                detail = response.read(2000).decode("utf8", "replace")
+                raise RuntimeError(f"{path} returned HTTP {response.status}: {detail}")
+            return json.load(response)
+    except BaseException:
+        _close_helper()
+        raise
+
+
 def api(port, path, body=None, timeout=100):
     url = f"http://127.0.0.1:{port}{path}"
-    payload = (
-        None
-        if body is None
-        else json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    )
+    payload = None if body is None else json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     request = Request(url, data=payload, headers=_headers())
     # Retry only state-independent helpers and deterministic chat quality requests.
     # Completion throughput is retried at the whole-profile level, preserving timing semantics.
     attempts = 3 if path in ("/tokenize", "/detokenize", "/v1/chat/completions") else 1
     for attempt in range(attempts):
         try:
+            if _API_KEY and path in ("/tokenize", "/detokenize"):
+                return _helper(port, path, payload, timeout)
             with OPENER.open(request, timeout=timeout) as response:
                 return json.load(response)
         except HTTPError as error:
@@ -67,18 +96,14 @@ def api(port, path, body=None, timeout=100):
                 )
             )
             if not transient or attempt + 1 == attempts:
-                raise ConnectionError(
-                    f"{path} ({len(payload) if payload else 0} bytes): {error}"
-                ) from error
+                raise ConnectionError(f"{path} ({len(payload) if payload else 0} bytes): {error}") from error
             time.sleep(0.15 * (attempt + 1))
 
 
 def api_stream(port, path, body, timeout=180):
     """Return (final event, seconds to first content event) for llama.cpp SSE."""
     payload = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    request = Request(
-        f"http://127.0.0.1:{port}{path}", data=payload, headers=_headers()
-    )
+    request = Request(f"http://127.0.0.1:{port}{path}", data=payload, headers=_headers())
     start = time.perf_counter()
     first_token_s = None
     final = None
@@ -314,10 +339,7 @@ class Monitor:
                     failure = "VRAM telemetry unavailable"
                 elif self.gpu and values["vram_free_MiB"] < self.minimum_vram:
                     failure = "VRAM reserve reached"
-                elif (
-                    values.get("temperature_C") is not None
-                    and values["temperature_C"] >= self.maximum_temp
-                ):
+                elif values.get("temperature_C") is not None and values["temperature_C"] >= self.maximum_temp:
                     failure = "GPU temperature limit reached"
                 elif self.gpu and self.power_cap and (values.get("power_W") is None or values["power_W"] >= self.power_cap):
                     failure = "GPU power limit reached or telemetry unavailable"
@@ -362,9 +384,11 @@ class Monitor:
         end = battery()
         return dict(
             samples=len(self.rows),
-            energy_J=sum((a["power_W"]+b["power_W"])*0.5*(b["seconds"]-a["seconds"])
-                         for a,b in zip(self.rows,self.rows[1:],strict=False)) if len(self.rows)>1 and
-                         all(x.get("power_W") is not None for x in self.rows) else None,
+            energy_J=sum(
+                (a["power_W"] + b["power_W"]) * 0.5 * (b["seconds"] - a["seconds"]) for a, b in zip(self.rows, self.rows[1:], strict=False)
+            )
+            if len(self.rows) > 1 and all(x.get("power_W") is not None for x in self.rows)
+            else None,
             peak_vram_MiB=measure("vram_used_MiB", max),
             min_vram_free_MiB=measure("vram_free_MiB", min),
             min_ram_GiB=measure("ram_free_GiB", min),
@@ -374,12 +398,8 @@ class Monitor:
             peak_C=measure("temperature_C", max),
             battery_start=self.battery_start,
             battery_end=end,
-            ssd_read_MiB=(disk.read_bytes - self.disk_start.read_bytes) / 1048576
-            if disk and self.disk_start
-            else None,
-            ssd_write_MiB=(disk.write_bytes - self.disk_start.write_bytes) / 1048576
-            if disk and self.disk_start
-            else None,
+            ssd_read_MiB=(disk.read_bytes - self.disk_start.read_bytes) / 1048576 if disk and self.disk_start else None,
+            ssd_write_MiB=(disk.write_bytes - self.disk_start.write_bytes) / 1048576 if disk and self.disk_start else None,
         )
 
 
@@ -501,12 +521,7 @@ def args_for(exe, port, profile, supported):
             "model-url-draft",
         } or key.startswith(("hf-", "rpc-", "api-key", "ssl-", "webui-")):
             raise ValueError("Unsafe or unsupported profile option: " + key)
-        if (
-            not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", key)
-            or str(value).startswith("--")
-            or "\n" in str(value)
-            or "\r" in str(value)
-        ):
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", key) or str(value).startswith("--") or "\n" in str(value) or "\r" in str(value):
             raise ValueError("Invalid argument in local profile")
         flag = key
         if key in PATH_KEYS and not Path(value).is_file():
@@ -576,9 +591,7 @@ def quality(port, vision_image=None, vision_prompt=None, vision_expected=None):
                 cleaned = re.sub(r"^```(?:python)?\s*|\s*```$", "", output.strip(), flags=re.I)
                 tree = ast.parse(cleaned)
                 expected = ast.parse(answer)
-                correct = ast.dump(tree, include_attributes=False) == ast.dump(
-                    expected, include_attributes=False
-                )
+                correct = ast.dump(tree, include_attributes=False) == ast.dump(expected, include_attributes=False)
             except SyntaxError:
                 correct = False
         else:
@@ -589,9 +602,7 @@ def quality(port, vision_image=None, vision_prompt=None, vision_expected=None):
         mime = "image/png" if image.suffix.lower() == ".png" else "image/jpeg"
         attachment = {
             "type": "image_url",
-            "image_url": {
-                "url": f"data:{mime};base64," + base64.b64encode(image.read_bytes()).decode()
-            },
+            "image_url": {"url": f"data:{mime};base64," + base64.b64encode(image.read_bytes()).decode()},
         }
         try:
             output, _ = chat(port, vision_prompt, attachment, limit=128)
@@ -608,9 +619,7 @@ def quality(port, vision_image=None, vision_prompt=None, vision_expected=None):
 
 
 def encode(port, text):
-    return api(port, "/tokenize", dict(content=text, add_special=False, parse_special=True))[
-        "tokens"
-    ]
+    return api(port, "/tokenize", dict(content=text, add_special=False, parse_special=True))["tokens"]
 
 
 def text_probe(port, size, generated, repeats, monitor):
@@ -618,8 +627,7 @@ def text_probe(port, size, generated, repeats, monitor):
         raise ValueError("Prompt size, generated tokens and repeats must be positive")
     # Fixed length controlled corpus; generated token count is explicit and verified.
     raw = "".join(
-        f"Line {i}: station {i % 47}, connecting trains {i % 7}, dwell time {1 + i % 4} minutes.\n"
-        for i in range(max(500, size // 8))
+        f"Line {i}: station {i % 47}, connecting trains {i % 7}, dwell time {1 + i % 4} minutes.\n" for i in range(max(500, size // 8))
     )
     suffix = encode(port, "\nWrite a technical explanation of railway timetable scheduling.\n")
     prefix = encode(port, "Reference timetable:\n")
@@ -720,11 +728,7 @@ def needle_probe(port, size, monitor):
 
     def message(count):
         rows = [
-            (
-                f"{i % 97} {i % 53} {i % 31} a b c d e f g"
-                if size >= 16384
-                else f"Shelf {i:04d} contains {i % 13} boxes of ceramic cups."
-            )
+            (f"{i % 97} {i % 53} {i % 31} a b c d e f g" if size >= 16384 else f"Shelf {i:04d} contains {i % 13} boxes of ceramic cups.")
             for i in range(count)
         ]
         half = len(rows) // 2
@@ -766,9 +770,7 @@ def long_coding_probe(port, size, monitor):
         def message(n, requirement=requirement, suffix=suffix):
             lines = [f"# {i % 97} {i % 53} {i % 31} a b c d e f g" for i in range(n)]
             middle = n // 2 if not outcomes else n // 4
-            return (
-                "\n".join(lines[:middle]) + "\n" + requirement + "\n".join(lines[middle:]) + suffix
-            )
+            return "\n".join(lines[:middle]) + "\n" + requirement + "\n".join(lines[middle:]) + suffix
 
         low, high = 1, max(16, size // 8 + 128)
         while low < high:
@@ -817,60 +819,56 @@ def specialist(port, role, monitor, audio=None):
             results.append(_specialist_once(port, role, monitor, audio, lines, start))
         except Exception as error:
             monitor.check()
-            results.append(
-                dict(seconds=time.perf_counter() - start, correct=False, answer="", error=str(error))
-            )
+            results.append(dict(seconds=time.perf_counter() - start, correct=False, answer="", error=str(error)))
     return results
 
 
 def _specialist_once(port, role, monitor, audio, lines, start):
-        if role == "embedding":
-            d = api(port, "/v1/embeddings", dict(model="autotune", input=lines))
-            embeddings = [r["embedding"] for r in d["data"]]
-            correct = (
-                len(embeddings) == 4
-                and bool(embeddings[0])
-                and all(len(vector) == len(embeddings[0]) for vector in embeddings)
-                and all(
-                    isinstance(value, (int, float)) and value == value and abs(value) != float("inf")
-                    for vector in embeddings
-                    for value in vector
-                )
+    if role == "embedding":
+        d = api(port, "/v1/embeddings", dict(model="autotune", input=lines))
+        embeddings = [r["embedding"] for r in d["data"]]
+        correct = (
+            len(embeddings) == 4
+            and bool(embeddings[0])
+            and all(len(vector) == len(embeddings[0]) for vector in embeddings)
+            and all(
+                isinstance(value, (int, float)) and value == value and abs(value) != float("inf")
+                for vector in embeddings
+                for value in vector
             )
-        elif role == "rerank":
-            d = api(
-                port,
-                "/v1/rerank",
-                dict(model="autotune", query="When does the station open?", documents=lines),
-            )
-            indices = [r["index"] for r in d["results"]]
-            correct = indices[:1] == [0] and sorted(indices) == [0, 1, 2, 3]
-        elif role == "asr":
-            if not audio:
-                raise ValueError("ASR requires a WAV fixture")
-            attachment = {
-                "type": "input_audio",
-                "input_audio": {
-                    "data": base64.b64encode(Path(audio).read_bytes()).decode(),
-                    "format": "wav",
-                },
-            }
-            answer, _ = chat(
-                port, "Transcribe this audio exactly. Language: English.", attachment, 96
-            )
-            correct = all(k in answer.casefold() for k in ("blue", "train", "station", "morning"))
-        else:
-            raise ValueError(role)
-        monitor.check()
-        return dict(
-            seconds=time.perf_counter() - start,
-            correct=correct,
-            answer=answer[:250]
-            if role == "asr"
-            else str([x.get("index") for x in d["results"]])
-            if role == "rerank"
-            else str([len(x["embedding"]) for x in d["data"]]),
         )
+    elif role == "rerank":
+        d = api(
+            port,
+            "/v1/rerank",
+            dict(model="autotune", query="When does the station open?", documents=lines),
+        )
+        indices = [r["index"] for r in d["results"]]
+        correct = indices[:1] == [0] and sorted(indices) == [0, 1, 2, 3]
+    elif role == "asr":
+        if not audio:
+            raise ValueError("ASR requires a WAV fixture")
+        attachment = {
+            "type": "input_audio",
+            "input_audio": {
+                "data": base64.b64encode(Path(audio).read_bytes()).decode(),
+                "format": "wav",
+            },
+        }
+        answer, _ = chat(port, "Transcribe this audio exactly. Language: English.", attachment, 96)
+        correct = all(k in answer.casefold() for k in ("blue", "train", "station", "morning"))
+    else:
+        raise ValueError(role)
+    monitor.check()
+    return dict(
+        seconds=time.perf_counter() - start,
+        correct=correct,
+        answer=answer[:250]
+        if role == "asr"
+        else str([x.get("index") for x in d["results"]])
+        if role == "rerank"
+        else str([len(x["embedding"]) for x in d["data"]]),
+    )
 
 
 @exclusive()
@@ -966,8 +964,7 @@ def measure(
                 env = {
                     key: value
                     for key, value in os.environ.items()
-                    if key.upper() in keep_env
-                    or key.upper().startswith(("CUDA_", "NVIDIA_", "GGML_"))
+                    if key.upper() in keep_env or key.upper().startswith(("CUDA_", "NVIDIA_", "GGML_"))
                 }
                 env.pop("SSLKEYLOGFILE", None)
                 runtime_profile = dict(profile)
@@ -1028,16 +1025,14 @@ def measure(
                             if candidate.get("evaluate_fixtures"):
                                 from .evaluations import execute_fixtures
 
-                                result["requests"] = execute_fixtures(port,ctx,monitor,directory)
+                                result["requests"] = execute_fixtures(port, ctx, monitor, directory)
                             for size in prompt_sizes:
                                 if size + generated < ctx:
                                     if warmups:
                                         status(f"Warm-up · {size} tokens")
                                         text_probe(port, size, generated, warmups, monitor)
                                     status(f"Prompt {size} tokens · generating {generated} tokens")
-                                    result["speed"].extend(
-                                        text_probe(port, size, generated, repeats, monitor)
-                                    )
+                                    result["speed"].extend(text_probe(port, size, generated, repeats, monitor))
                                     latest = result["speed"][-1]
                                     status(
                                         "Generation measured",
@@ -1046,9 +1041,7 @@ def measure(
                                         output=latest["output_tokens"],
                                     )
                             if not result["speed"]:
-                                raise RuntimeError(
-                                    "None of the configured prompt sizes fit the context"
-                                )
+                                raise RuntimeError("None of the configured prompt sizes fit the context")
                             status("Prefix cache test")
                             try:
                                 result["cache"] = cache_probe(port, monitor)
@@ -1066,9 +1059,7 @@ def measure(
                             if needle_tokens:
                                 status("Context retention test")
                                 try:
-                                    result["needle"] = needle_probe(
-                                        port, min(needle_tokens, ctx - 64), monitor
-                                    )
+                                    result["needle"] = needle_probe(port, min(needle_tokens, ctx - 64), monitor)
                                 except (OSError, ValueError, KeyError) as error:
                                     monitor.check()
                                     result["needle"] = {
@@ -1076,15 +1067,10 @@ def measure(
                                         "correct": None,
                                         "error": str(error),
                                     }
-                                if (
-                                    min(needle_tokens, ctx - 64) >= 17000
-                                    and result["needle"].get("correct") is not None
-                                ):
+                                if min(needle_tokens, ctx - 64) >= 17000 and result["needle"].get("correct") is not None:
                                     status("Long-context coding test")
                                     try:
-                                        result["long_coding"] = long_coding_probe(
-                                            port, min(needle_tokens, ctx - 64), monitor
-                                        )
+                                        result["long_coding"] = long_coding_probe(port, min(needle_tokens, ctx - 64), monitor)
                                     except (OSError, ValueError, KeyError) as error:
                                         monitor.check()
                                         result["long_coding"] = {
@@ -1117,7 +1103,9 @@ def measure(
         subprocess.SubprocessError,
     ) as error:
         result.update(status="failed", error=str(error))
-    _API_KEY = None
+    finally:
+        _close_helper()
+        _API_KEY = None
     result["telemetry"] = monitor.summary()
     log_path = directory / "server.log"
     if log_path.is_file():
@@ -1130,15 +1118,18 @@ def measure(
         if "CUDA error: out of memory" in log and result["status"] == "failed":
             result["transport_error"] = result.get("error")
             result["error"] = "CUDA out of memory"
+        # Count actual device model buffers, never a requested device or a Torch build.
+        allocations = re.findall(
+            r"^.*?\b(CUDA\d+|Vulkan\d+|ROCm\d+|Metal|CPU)\s+model buffer size\s*=\s*([0-9]+(?:\.[0-9]+)?) MiB",
+            log,
+            re.MULTILINE,
+        )
+        result["llama_backend_buffers"] = sorted({dev for dev, size in allocations if float(size) > 0})
         result["resolved"] = {
             "context_slot": int(slots[-1]) if slots else None,
             "moe_cache_MiB": float(resolved_cache[-1]) if resolved_cache else None,
         }
-        if (
-            result["status"] == "success"
-            and slots
-            and int(slots[-1]) < int(profile.get("ctx-size", "0"))
-        ):
+        if result["status"] == "success" and slots and int(slots[-1]) < int(profile.get("ctx-size", "0")):
             result.update(status="failed", error="Runtime reduced the requested context")
     atomic_json(directory / "result.json", result)
     return result
@@ -1181,8 +1172,7 @@ def rank(results, model, state, reserve=384):
         r
         for r in rows
         if not any(
-            was
-            and not next((k["correct"] for k in r.get("quality", []) if k["task"] == task), False)
+            was and not next((k["correct"] for k in r.get("quality", []) if k["task"] == task), False)
             for task, was in baseline_quality.items()
         )
     ]
@@ -1219,9 +1209,7 @@ def rank(results, model, state, reserve=384):
                 throughput(r, "decode_tok_s"),
             ),
             "long-context": lambda r: (
-                r.get("needle", {}).get("prompt_tokens", 0)
-                if r.get("needle", {}).get("correct")
-                else 0,
+                r.get("needle", {}).get("prompt_tokens", 0) if r.get("needle", {}).get("correct") else 0,
                 int(r["profile"].get("ctx-size", 0)),
                 throughput(r, "prefill_tok_s"),
             ),

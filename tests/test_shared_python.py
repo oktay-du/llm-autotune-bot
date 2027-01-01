@@ -13,6 +13,22 @@ from llm_autotune_bot import app_control_v1 as runtime
 
 
 class SharedSetupTests(unittest.TestCase):
+    def test_no_legacy_launch_for_environment_override(self):
+        with (
+            patch.object(runtime, "_v3_start", return_value=False),
+            patch.object(runtime, "_fallback_reason", None),
+            patch.object(runtime.sys, "platform", "win32"),
+            patch.object(runtime.sys, "prefix", sys.base_prefix),
+            patch.object(runtime.sys, "flags", SimpleNamespace(isolated=1)),
+            patch.dict(os.environ, APP_CONTROL_SHARED_PYTHON="unapproved"),
+            patch("subprocess.run") as probe,
+            patch("subprocess.call") as launch,
+        ):
+            runtime.prefer_registered_python("agent", Path.cwd())
+            probe.assert_not_called()
+            launch.assert_not_called()
+            self.assertIn("approval required", runtime._fallback_reason)
+
     def test_catalog_cannot_authorize_external_interpreter(self):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, LOCALAPPDATA=home):
             file = Path(home) / "App-Verbund/SharedSetup/inventory.json"

@@ -24,6 +24,12 @@ class WindowsSetupTests(unittest.TestCase):
             source = source.replace(r"Join-Path $root 'env314\Scripts\python.exe'", "$env:TEST_PYTHON")
             self.assertIn("$root = Join-Path ($PSScriptRoot)", source)
             self.assertIn("$python = $env:TEST_PYTHON", source)
+            # The cache recovery fixture uses the CI interpreter, independently of the production runtime pin.
+            if sys.version_info[:3] != (3, 14, 11):
+                self.assertIn("sys.version_info[:3] != (3,14,11)", source)
+                source = source.replace("sys.version_info[:3] != (3,14,11)", "sys.version_info[:3] != " + str(sys.version_info[:3]))
+                if not hasattr(sys, "_is_gil_enabled"):
+                    source = source.replace("not sys._is_gil_enabled()", "False")
             script.write_text(source, encoding="utf-8-sig")
 
             def run_demo():

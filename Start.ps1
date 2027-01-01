@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $flags = @($args)
 $version = '1.1.12'
-$sourceStamp = 'cb7c68bcb59b8c0a83918bf090e3be0825bb77f165509e7451c1e247395de1ad'
+$sourceStamp = '4d6df81351042bff98f0cb094cecf224d1bb9d599d25a0dccbd4c54fba60f230'
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "LLM-Autotune-Bot\$version"
 $python = Join-Path $root 'env314\Scripts\python.exe'
 $app = Join-Path $root 'app'
@@ -11102,18 +11102,19 @@ def local_instance():
 
 
 def prefer_registered_python(module, root):
-    """Use only the registered base or an explicitly approved local venv."""
+    """Require SharedSetup approval for virtual environments. Legacy mode only accepts the machine registration."""
     if sys.platform != "win32" or sys.prefix != sys.base_prefix or not sys.flags.isolated:
         return
     if _v3_start(module, root):
         return
     import subprocess
+
+    global _fallback_reason
+    if os.getenv("APP_CONTROL_SHARED_PYTHON"):
+        _fallback_reason = "SharedSetup approval required for a selected environment. Using bundled runtime."
+        return
     import winreg
 
-    selected = os.getenv("APP_CONTROL_SHARED_PYTHON")
-    fallback = (
-        "Shared environment incompatible or unverified. Using the bundled runtime. Select an isolated CPython 3.14.11 x64 environment."
-    )
     try:
         with winreg.OpenKey(
             winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Python\PythonCore\3.14\InstallPath", 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY
@@ -11133,25 +11134,13 @@ def prefer_registered_python(module, root):
         if module == "agent":
             paths.append(str(package))
         base = binary
-        site = None
-        if selected:
-            fallback = "Selected environment is not bound to APP_CONTROL_AI_ROOT. Using bundled runtime."
-            pinned_root(selected, os.getenv("APP_CONTROL_AI_ROOT"))
-            fallback = "Environment verification failed. Using bundled runtime."
-            binary, site = trusted_venv(selected, base)
-            profile = ai_profile(site)
-            if profile != "eligible":
-                fallback = f"Shared environment rejected ({profile}). Using bundled runtime."
-                raise ValueError("Not an isolated AI environment")
-            # Control code imports only the registered standard library and packaged modules.
-            # The AI worker has its own explicit package boundary.
         env = {
             k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON") and not k.upper().startswith("__PYVENV_LAUNCHER__")
         }
         env["PYTHON_JIT"] = "0" if os.getenv("PYTHON_JIT") == "0" else "1"
         flags = [str(binary), "-P", "-s", "-S", "-B", "-X", "utf8", "-u", "-c"]
         probe = """
-import sys, os, sysconfig, importlib.metadata
+import sys, os, sysconfig
 ok = (sys.implementation.name == 'cpython' and sys.version_info[:3] == (3,14,11)
       and sysconfig.get_platform() == 'win-amd64' and sys._is_gil_enabled()
       and not sysconfig.get_config_var('Py_GIL_DISABLED') and sys.flags.safe_path
@@ -11159,20 +11148,10 @@ ok = (sys.implementation.name == 'cpython' and sys.version_info[:3] == (3,14,11)
       and os.path.samefile(sys.executable,sys.argv[1])
       and os.path.samefile(sys.base_prefix, sys.argv[2])
       and sys._jit.is_enabled() == (os.environ['PYTHON_JIT']=='1'))
-if sys.argv[3]:
-    packages = {}
-    for d in importlib.metadata.distributions(path=[sys.argv[3]]):
-        name = d.metadata['Name'].lower().replace('_','-')
-        if name in packages: ok = False
-        packages[name] = d.version
-    ok = (ok and sys.prefix != sys.base_prefix and os.path.samefile(sys.prefix,sys.argv[4])
-          and packages.get('torch') == '2.17.0.dev20261228+cu135'
-          and not {'unsloth','unsloth-zoo'}.intersection(packages)
-          and os.path.isfile(os.path.join(sys.argv[3],'torch','__init__.py')))
 sys.exit(not ok)
 """
         if subprocess.run(
-            [*flags, probe, str(binary), str(base.parent), str(site) if site else "", str(binary.parent.parent)],
+            [*flags, probe, str(binary), str(base.parent)],
             env=env,
             timeout=10,
             capture_output=True,
@@ -11192,7 +11171,7 @@ sys.exit(not ok)
                 [
                     *flags,
                     command,
-                    json.dumps([str(binary), str(base.parent), str(binary.parent.parent if site else base.parent)]),
+                    json.dumps([str(binary), str(base.parent), str(base.parent)]),
                     json.dumps(paths),
                     module,
                     *sys.argv[1:],
@@ -11201,9 +11180,7 @@ sys.exit(not ok)
             )
         )
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
-        if selected:
-            global _fallback_reason
-            _fallback_reason = fallback
+        _fallback_reason = "Registered Python incompatible or unverified. Using bundled runtime."
 
 '@
     'desktop.py' = @'

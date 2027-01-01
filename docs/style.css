@@ -49,3 +49,25 @@ footer{border-top:1px solid var(--line);padding-block:2rem 3rem}
 input,output{display:block;margin-block:1rem;max-width:100%;overflow-wrap:anywhere}
 @media(width<=58rem){.hero{grid-template-columns:1fr}.hero figure{max-width:42rem}.grid{grid-template-columns:1fr}.grid article{max-width:42rem}.hero h1{max-width:21ch}.hero .lead{max-width:55ch}}
 @media(width<=35rem){.wrap{width:90%}.buttons a{width:100%;text-align:center}.row{gap:1rem}nav{gap:.75rem}.hero{gap:1.75rem}.hero h1{font-size:2.05rem}}
+
+.features {
+  scroll-margin-top: 1rem;
+}
+.features summary {
+  padding: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+.features summary:hover,
+.features details[open] > summary {
+  color: var(--accent);
+}
+.features details[open] {
+  padding-bottom: 1.25rem;
+}
+.features details > :not(summary) {
+  margin-left: clamp(0.5rem, 2vw, 1.4rem);
+  overflow-wrap: anywhere;
+}
+.features li + li {
+  margin-top: 0.55rem;
+}

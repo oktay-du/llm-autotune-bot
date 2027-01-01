@@ -12,6 +12,59 @@ Run the same prompt with different GGUF settings. Compare latency, memory use an
 
 [![LLM Autotune Bot · Windows](docs/images/llm-view-1.png)](https://oktay-du.github.io/llm-autotune-bot/#tour)
 
+## Features · From a GGUF file to a tested profile
+
+<details>
+<summary>Find a model that fits your PC</summary>
+
+Scan your local model folder or search Hugging Face for GGUF files. The online search sends your query to Hugging Face and estimates which files might fit. Select a download to verify its revision and SHA-256 checksum.
+
+</details>
+
+<details>
+<summary>Check the GPU and runtime</summary>
+
+Inspect the GPU and available Python environments. Choose a trusted llama-server executable and a local model. An optional CUDA test checks half-precision arithmetic on the selected device. Tensor Core status stays unknown without supporting evidence.
+
+</details>
+
+<details>
+<summary>See where the waiting time goes</summary>
+
+Run several rounds with the same text model and workload. Compare time to first token, prompt processing speed and output tokens per second. Check the answers and memory readings alongside the timings before selecting a configuration.
+
+</details>
+
+<details>
+<summary>Compare saved runs fairly</summary>
+
+Reopen a measurement by ID or compare several matched pairs. The lab keeps results with locked, unlocked and unknown Tensor states separate. A failed quality check rules a trial out of the automatic selection.
+
+</details>
+
+<details>
+<summary>Launch locally or share settings</summary>
+
+Start a qualifying profile on a local server. The app checks the model, server, GPU and driver against the original run. Export the benchmark settings to share a configuration without local paths, prompts, device IDs or credentials.
+
+</details>
+
+<details>
+<summary>Use the command line, connect an AI assistant or manage a second PC</summary>
+
+Run the first line in PowerShell from the Windows installation folder to list commands. The second line starts the local MCP server. In your AI client, enter the full executable path as the command and supply each argument separately.
+
+```powershell
+& ".\LLM Autotune Bot.exe" --cli commands
+& ".\LLM Autotune Bot.exe" --cli mcp
+```
+
+Ask your assistant to list the GGUF files in the configured local folder with `llm_models__local`. The assistant uses the app’s local permissions.
+
+The suite aims to let one AI assistant manage several apps across your home network. With [SharedSetup](https://github.com/oktay-du/SharedSetup) Network enabled and the Windows PCs paired, use SharedApps to select the target PC explicitly and verify the installed program files for `llm`. Only supported management actions work remotely. App-specific MCP tools run locally and required approvals still apply.
+
+</details>
+
 ## Windows
 
 Run the EXE and review the destination and licenses in SharedSetup. The installer includes the desktop, CLI and MCP server. To update, back up your settings, close the app and run the new EXE. Clear **SharedSetup Network** if you do not want its optional per-user startup component.

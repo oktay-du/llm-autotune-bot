@@ -1,0 +1,26 @@
+{
+  "setup": "v5",
+  "repo": "oktay-du/SharedSetup",
+  "commit": "fa5fb37b516e22ccc8295265cbfc7be0e0c46109",
+  "engineSha256": "420b94e7f6e7b6cc375b1f53335b1eb13a5089c3cebd5cb325bd35d1d285cd9b",
+  "catalogRevision": 2,
+  "product": {
+    "Repository": "llm-autotune-bot",
+    "Entry": "LLM Autotune Bot.exe",
+    "Cli": "LLM Autotune Bot.exe",
+    "Check": "--cli commands",
+    "Mcp": "--cli mcp",
+    "RequiredFiles": [
+      "llm_autotune_bot/control.py",
+      "llm_autotune_bot/__main__.py"
+    ],
+    "OptionalTargets": [
+      "Microsoft.PowerShell",
+      "Nvidia.CUDA"
+    ]
+  },
+  "optional": {
+    "Microsoft.PowerShell": "7.7.1.0",
+    "Nvidia.CUDA": "13.5"
+  }
+}

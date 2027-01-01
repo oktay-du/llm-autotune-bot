@@ -19,13 +19,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  dependencies:
+    if: github.repository == 'oktay-du/llm-autotune-bot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify Debian dependencies against the pinned SharedSetup catalog
+        env:
+          SHAREDSETUP_COMMIT: 'fa5fb37b516e22ccc8295265cbfc7be0e0c46109'
+          SHAREDSETUP_CHECK_ONLY: '1'
+        run: python3 packaging-deb/build.py
+
   refresh:
+    needs: dependencies
     if: github.repository == 'oktay-du/llm-autotune-bot' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - name: Verify the approved application and rebuild on engine change
-        uses: oktay-du/SharedSetup/.github/actions/refresh@fe2b00e65c33b32327cdcd59173ead28b5777315
+        uses: oktay-du/SharedSetup/.github/actions/refresh@fa5fb37b516e22ccc8295265cbfc7be0e0c46109
         with:
           token: ${{ github.token }}
           force: ${{ inputs.force && 'true' || 'false' }}

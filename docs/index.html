@@ -1,47 +1,34 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LLM Autotune Bot · Auto-tune GGUF models on your PC</title><meta name="description" content="Benchmark GGUF models with llama.cpp on your hardware. Compare speed, memory use and answer quality across profiles, then launch a tested configuration."><meta property="og:image" content="https://oktay-du.github.io/llm-autotune-bot/images/llm-cover.png">
+<html lang="de"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Autotune Bot · Die besten llama.cpp-Einstellungen für deinen PC finden</title>
+<meta name="description" content="Teste dasselbe GGUF-Modell mit verschiedenen Einstellungen. Vergleiche Antwortzeit, Speicherbedarf und Ausgabe an derselben Aufgabe, bevor du ein Profil speicherst.">
+<meta property="og:image" content="https://oktay-du.github.io/llm-autotune-bot/images/llm-view-1.png">
 <link rel="stylesheet" href="style.css">
-  <meta property="og:title" content="LLM Autotune Bot · Auto-tune GGUF models on your PC">
 
-  <meta property="og:description" content="Benchmark GGUF models with llama.cpp on your hardware. Compare speed, memory use and answer quality across profiles, then launch a tested configuration.">
-</head>
-<body><nav aria-label="Primary"><a href="#top" class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#75f2cd"/><path d="M8 16h5l4-8 5 16 4-8h6M8 30h24" fill="none" stroke="#0c3028" stroke-width="3" stroke-linejoin="round"/></svg>LLM Autotune Bot</a><a href="#features">Features</a><a href="#tour">Tour</a><a href="#setup">Setup</a><a href="https://github.com/oktay-du/llm-autotune-bot">GitHub ↗</a></nav>
-<main id="top"><header class="product-intro"><div><span class="eyebrow">WINDOWS x64 &nbsp; / &nbsp; v1.1.12</span><h1>Auto-tune GGUF models on your PC.</h1><p>Compare llama.cpp settings on the same prompt. Check speed, memory use and answer quality, then launch the profile you tested.</p><a class="cta" href="https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12/llm-autotune-bot-1.1.12-x64.exe">Windows x64 · v1.1.12 <span aria-hidden="true">↓</span></a><div class="line"><a href="https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.12">Release notes</a><a href="https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12/SHA256SUMS.txt">Checksums</a></div></div><figure><a href="images/llm-home.png"><img src="images/llm-home.png" alt="LLM Autotune Bot — Model studio" ></a><figcaption>Model studio · Open full size</figcaption></figure></header>
-    <section id="walkthrough" aria-labelledby="walk-title" lang="en">
-      <h2 id="walk-title">Compare configurations</h2>
-      <p>The tour uses a sample model library. No performance scores were generated for these screenshots. Actual results depend on hardware, model files and the server build.</p>
-      <div class="story">
-        <article>
-          <a href="images/llm-view-1.png"><img loading="lazy" src="images/llm-view-1.png" alt="LLM Autotune Bot · Model studio. Open full size." /></a>
-          <h3><span>01</span>Select a GGUF</h3>
-          <p>Use the local library to see models and file sizes. Select a model that fits the target device.</p>
-        </article>
-        <article>
-          <a href="images/llm-view-2.png"><img loading="lazy" src="images/llm-view-2.png" alt="LLM Autotune Bot · Local GGUF library. Open full size." /></a>
-          <h3><span>02</span>Set a workload</h3>
-          <p>Choose a task, context length and profile count. Keep the prompt and hardware fixed when comparing trials.</p>
-        </article>
-        <article>
-          <a href="images/llm-view-3.png"><img loading="lazy" src="images/llm-view-3.png" alt="LLM Autotune Bot · Benchmark settings. Open full size." /></a>
-          <h3><span>03</span>Compare like with like</h3>
-          <p>Read load time, prompt processing and generation separately. Review answer quality before using a faster profile.</p>
-        </article>
-      </div>
-      <details>
-        <summary>Show the three-screen tour · English</summary>
-        <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="images/llm-view-1.png" />
-          <img loading="lazy" src="images/llm-walkthrough.gif" alt="LLM Autotune Bot tour. Model studio, Local GGUF library, Benchmark settings." />
-        </picture>
-      </details>
-    </section>
-<section id="features"><small>INSIDE v1.1.12</small><h2>From automatic tuning to a running model</h2><div class="features"><article><b class="num">01</b><h3>Automatic configuration for llama.cpp</h3><p>Select a GGUF and set a memory budget. The tuner tests candidate settings, compares prompt and generation speeds, and saves profiles you can reuse. Review the results before starting a local server.</p></article><article><b class="num">02</b><h3>Find and load compatible models</h3><p>Search local folders or Hugging Face. Check GGUF size, licensing and estimated memory fit before downloading. Review GPU compatibility and release evidence. A USB file is a hint. A fresh diagnostic verdict is required to classify Tensor state.</p></article><article><b class="num">03</b><h3>Measure performance</h3><p>Compare prompt processing and token generation separately. Select a trusted llama-server and GGUF. Optional CUDA math and a reviewed ComfyUI workflow have separate prerequisites.</p></article><article><b class="num">04</b><h3>Compare like with like</h3><p>Match the model, GPU, driver, workload and profile. Locked, unlocked and unknown runs stay separate. No patch or driver is installed.</p></article><article><b class="num">05</b><h3>Review a configuration</h3><p>Inspect history and recommendations before launching a server. Measure draft models, vision projectors and selected adapters as separate configurations.</p></article><article><b class="num">06</b><h3>Check the runtime</h3><p>Inspect available Python environments and CUDA support before starting optional tests. The Windows app includes its own runtime. Model weights and llama.cpp are separate.</p></article></div><a href="https://github.com/oktay-du/llm-autotune-bot/blob/main/docs/reference/FEATURES.md">Explore the complete feature index ↗</a></section>
-<section id="tour"><small>DESKTOP TOUR</small><h2>Explore the workspace</h2><div class="pair"><figure><a href="images/llm-hub.png"><img src="images/llm-hub.png" alt="LLM Autotune Bot — Hugging Face search" loading=lazy></a><figcaption>Hugging Face search · Open full size</figcaption></figure><figure><a href="images/llm-bench.png"><img src="images/llm-bench.png" alt="LLM Autotune Bot — Benchmark & tuning" loading=lazy></a><figcaption>Benchmark & tuning · Open full size</figcaption></figure></div>
-<details><summary>Play the silent tour · close to hide animation</summary><a href="images/llm-tour.gif"><img loading="lazy" src="images/llm-tour.gif" alt="Recorded tour of the overview, tools and settings"></a></details></section>
-<section id="setup"><div class="pair"><div><small>INSTALL OR UPDATE</small><h2>Set up your workspace</h2><p>Close the app and run the updater. Choose an existing installation or a new folder, then review the shortcut options. Setup includes Python and currently uses German prompts.</p>
-<p>Open <strong>LLM Autotune Bot.exe</strong>. In Settings, choose English, Deutsch, Türkçe or <bdi lang="ar">العربية</bdi>. Adjust text size, contrast and motion. Use Update to check for releases online.</p>
-<a class="cta" href="https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12/llm-autotune-bot-1.1.12-x64.exe">Windows x64 · v1.1.12 <span aria-hidden="true">↓</span></a><p>Unsigned Windows build · <a href="https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12/SHA256SUMS.txt">Verify the file</a></p></div><figure><a href="images/llm-setup.png"><img src="images/llm-setup.png" alt="LLM Autotune Bot — Settings" loading=lazy></a><figcaption>Settings · Open full size</figcaption></figure></div></section>
-<section class="pair"><div><small>CLI AND MCP</small><h2>Inspect a command</h2><p>List commands and read the input schema in PowerShell. Connect an MCP client over stdio with <code>--cli mcp</code>.</p><pre><code>&amp; ".\LLM Autotune Bot.exe" --cli commands
-&amp; ".\LLM Autotune Bot.exe" --cli schema benchmark.run</code></pre><a href="https://github.com/oktay-du/llm-autotune-bot/blob/main/docs/reference/APP_CONTROL.md">Automation reference ↗</a></div><div><small>LOCAL DATA</small><h2>Know what connects</h2><p>The studio opens in a local browser window. Online searches send your query to Hugging Face. Release checks contact GitHub. Keep the local session address private.</p><p>This site serves static files on GitHub Pages. It does not collect credentials, scan hardware or upload project files.</p><a href="https://github.com/oktay-du/llm-autotune-bot/blob/main/SECURITY.md">Security policy ↗</a></div></section></main>
-<footer><span>LLM Autotune Bot · v1.1.12</span><a href="https://github.com/oktay-du/llm-autotune-bot/blob/main/LICENSE">License</a><a href="https://github.com/oktay-du/llm-autotune-bot/issues">Issues</a><a href="#top">Back to top ↑</a></footer></body></html>
+</head><body>
+<nav class="wrap" aria-label="Hauptmenü"><span class="brand">LLM Autotune Bot</span><div class="row"><a href="#tour">Rundgang</a><a href="#start">Installation</a><a href="https://github.com/oktay-du/llm-autotune-bot">GitHub ↗</a></div></nav>
+<main class="wrap"><div class="hero"><div>
+<p class="eyebrow">v1.1.12 · Build 5</p><h1>Die besten llama.cpp-Einstellungen für deinen PC finden</h1><p class="lead">Teste dasselbe GGUF-Modell mit verschiedenen Einstellungen. Vergleiche Antwortzeit, Speicherbedarf und Ausgabe an derselben Aufgabe, bevor du ein Profil speicherst.</p>
+<div class="buttons"><a href="https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12-build.5/llm-autotune-bot-1.1.12-x64.exe">Windows x64 · EXE</a><a href="https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12-build.5/llm-autotune-bot_1.1.12-5_all.deb">Debian · DEB</a></div>
+<small>Windows mit Desktop, CLI und MCP. Debian mit CLI und MCP.</small>
+<small><a href="https://github.com/oktay-du/llm-autotune-bot/releases/tag/v1.1.12-build.5">Versionshinweise</a> · <a href="https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12-build.5/SHA256SUMS.txt">SHA-256</a></small></div>
+<figure><a href="images/llm-view-1.png"><img src="images/llm-view-1.png" alt="LLM Autotune Bot · Modellstudio in voller Größe"></a>
+<figcaption>LLM Autotune Bot für Windows · <a href="images/llm-walkthrough.gif">Ablauf als GIF ansehen</a></figcaption></figure></div>
+<section id="tour"><h2>So arbeitest du mit LLM Autotune Bot</h2><div class="grid"><article><a href="images/llm-view-1.png"><img src="images/llm-view-1.png" alt="Modellstudio vergrößern" loading="lazy"></a><h3>Modell auswählen</h3><p>Öffne eine lokale GGUF-Datei und wähle die passende llama.cpp-Laufzeit aus. Modellgewichte sind separat erhältlich.</p></article><article><a href="images/llm-view-2.png"><img src="images/llm-view-2.png" alt="GGUF-Bibliothek vergrößern" loading="lazy"></a><h3>Einen fairen Vergleich starten</h3><p>Halte Modell und Prompt konstant. Verändere beispielsweise die Zahl der GPU-Layer und beobachte, wie sich Speicherbedarf und Geschwindigkeit ändern.</p></article><article><a href="images/llm-view-3.png"><img src="images/llm-view-3.png" alt="Benchmark-Einstellungen vergrößern" loading="lazy"></a><h3>Profil übernehmen</h3><p>Lies die erzeugten Antworten und prüfe die Messwerte. Speichere die Konfiguration, die bei deiner Aufgabe gut abschneidet.</p></article></div></section><section id="start"><h2>Installieren und loslegen</h2>
+<p>Öffne unter Windows die <a href="https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12-build.5/llm-autotune-bot-1.1.12-x64.exe">Setup-EXE</a>. SharedSetup ist enthalten. Prüfe Zielordner und Lizenzen und bestätige die Installation. Wenn du keine Netzwerkverwaltung brauchst, entferne das Häkchen bei „SharedSetup Network“. Die Option richtet einen Autostart für dein Benutzerkonto ein. Öffne anschließend <strong>LLM Autotune Bot.exe</strong>.</p><p>Wähle ein Modell, das in deinen verfügbaren Speicher passt. Beginne mit einem kurzen Durchlauf und beende andere rechenintensive Aufgaben nur bei Bedarf.</p>
+<p>Für ein Update schließt du die App und öffnest die neue Setup-EXE. Sichere deine Profile vorher. Meldet das Setup lokal geänderte Dateien, prüfe sie vor dem nächsten Versuch.</p><details open><summary>Debian mit CLI und MCP</summary><p>Nutze die CLI oder MCP, um Benchmarks zu konfigurieren. Echte Messungen benötigen ein eigenes GGUF-Modell und eine passende Laufzeit. Öffne ein Terminal im Downloadordner. APT installiert das <a href="https://github.com/oktay-du/llm-autotune-bot/releases/download/v1.1.12-build.5/llm-autotune-bot_1.1.12-5_all.deb">DEB-Paket</a> mit seinen Abhängigkeiten. Die zweite Zeile zeigt die Befehle, die dritte startet den MCP-Server über die Standardein- und -ausgabe.</p><pre><code>sudo apt install ./llm-autotune-bot_1.1.12-5_all.deb
+llm-autotune-bot commands
+llm-autotune-bot mcp</code></pre></details><details><summary>Windows mit CLI und MCP bedienen</summary><p>Öffne PowerShell im Installationsordner. Der erste Befehl zeigt die verfügbaren Befehle. Der zweite startet den MCP-Server der installierten App. Im MCP-Client verwendest du den vollständigen Programmpfad und die gezeigten Argumente.</p>
+<pre><code>&amp; &quot;.\LLM Autotune Bot.exe&quot; --cli commands
+&amp; &quot;.\LLM Autotune Bot.exe&quot; --cli mcp</code></pre></details>
+<details><summary>Mit CLI oder MCP installieren und aktualisieren</summary>
+<p>Öffne PowerShell im Downloadordner. Prüfe zuerst den Installationsplan für einen leeren Zielordner.</p><pre><code>$setup = &quot;.\llm-autotune-bot-1.1.12-x64.exe&quot;
+$ziel = &quot;$env:LOCALAPPDATA\Programs\llm-autotune-bot&quot;
+$env:SHAREDSETUP_REPORT = &quot;$env:TEMP\llm-plan.txt&quot;
+Start-Process $setup -Wait -ArgumentList &quot;--plan install `&quot;$ziel`&quot; --no-network&quot;
+Get-Content $env:SHAREDSETUP_REPORT</code></pre>
+<p>Führe den nächsten Schritt nur aus, wenn du den Plan geprüft hast und die im Assistenten gezeigten Lizenzen akzeptierst. Die Netzwerkverwaltung bleibt aus.</p><pre><code>Start-Process $setup -Wait -PassThru -ArgumentList &quot;--apply install `&quot;$ziel`&quot; --confirm --accept --no-network&quot;</code></pre>
+<p>Für ein Update setzt du <code>$ziel</code> auf den registrierten Installationsordner und ersetzt in beiden Schritten <code>install</code> durch <code>update</code>.</p>
+<p>Für MCP startest du die heruntergeladene EXE mit <code>--setup-mcp</code>. Mit <code>setup_plan</code> ermittelst du die passende Aktion. <code>setup_install</code> und <code>setup_update</code> führen sie nach Bestätigung am Rechner aus.</p></details></section></main><footer class="wrap"><span>LLM Autotune Bot · v1.1.12 · Build 5</span><div class="row"><a href="https://github.com/oktay-du/llm-autotune-bot#readme">English</a><a href="https://github.com/oktay-du/llm-autotune-bot/issues">Probleme melden</a><a href="https://github.com/oktay-du/llm-autotune-bot/blob/main/LICENSE">Lizenz</a></div></footer></body></html>

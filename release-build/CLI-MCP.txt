@@ -1,0 +1,7 @@
+llm-autotune-bot 1.1.12
+
+PowerShell · from the installation folder
+& ".\LLM Autotune Bot.exe" --cli commands
+& ".\LLM Autotune Bot.exe" --cli mcp
+
+https://github.com/oktay-du/llm-autotune-bot

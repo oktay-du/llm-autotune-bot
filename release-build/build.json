@@ -1,10 +1,15 @@
 {
-  "engine": "SharedSetup 4.5.1",
-  "engineSHA256": "456b80bf8c5e718077549bcbf745e2370cd5aaa1cf5dcdd43ff3631505b83fd4",
   "app": "llm",
   "version": "1.1.12",
-  "revision": 4,
-  "base": "v1.1.12",
-  "sourceChanges": [],
-  "notes": "Windows installer revision. The application version remains the same. Earlier build guides describe the base distribution. Use release-build/profile.json with the matching engine and baseline. No signing credentials included."
+  "revision": 5,
+  "base": "v1.1.12-build.4",
+  "installer": "llm-autotune-bot-1.1.12-x64.exe",
+  "engine": "SharedSetup 4.6.0",
+  "engineSHA256": "420b94e7f6e7b6cc375b1f53335b1eb13a5089c3cebd5cb325bd35d1d285cd9b",
+  "source": "Previous verified installer payload and current release-build overlay",
+  "inputSHA256": "bead1a403ac9faa957b531b92a408b773cce02e9fc0daa4da6148e9fbeb8183b",
+  "additionalFiles": [
+    "CLI-MCP.txt",
+    "SharedSetup-dependencies.json"
+  ]
 }

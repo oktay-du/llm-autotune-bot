@@ -16,6 +16,9 @@ class InstanceTests(unittest.TestCase):
                 folder = site / f"{name}-{version}.dist-info"
                 folder.mkdir()
                 (folder / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n", encoding="utf-8")
+                # Refresh the metadata cache even on coarse timestamp filesystems.
+                stamp = int(site.stat().st_mtime) + len(list(site.iterdir())) * 2
+                os.utime(site, (stamp, stamp))
                 return folder
 
             (site / "torch").mkdir()

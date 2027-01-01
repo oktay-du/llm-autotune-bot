@@ -72,7 +72,7 @@ class SharedSetupTests(unittest.TestCase):
 
     def test_untrusted_or_inheriting_launcher_stays_untouched(self):
         with tempfile.TemporaryDirectory() as home:
-            folder = Path(home)
+            folder = Path(home).resolve(strict=True)
             base = folder / "python.exe"
             template = folder / "Lib/venv/scripts/nt/venvlauncher.exe"
             exe = folder / "shared/Scripts/python.exe"
